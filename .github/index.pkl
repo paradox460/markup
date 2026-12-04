@@ -1,0 +1,55 @@
+/// Entry point for all generated GitHub configuration.
+///
+/// Regenerate with `mise run update-workflows`; never edit the YAML in `workflows/` by hand.
+/// Actions are pinned to commit SHAs through `workflows/__lockfile__.yml`, which Dependabot
+/// keeps up to date.
+amends "@pkl.github.dependabotManagedActions/DependabotManagedActions.pkl"
+
+import "release.pkl"
+
+workflows {
+  ["workflows/ci.yml"] = import("ci.pkl")
+  ["workflows/release_djot.yml"] = release.forPackage("markup_djot")
+  ["workflows/release_carve.yml"] = release.forPackage("markup_carve")
+}
+
+dependabot {
+  updates {
+    new {
+      `package-ecosystem` = "mix"
+      directory = "/core"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+    new {
+      `package-ecosystem` = "mix"
+      directory = "/markup_markdown"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+    new {
+      `package-ecosystem` = "mix"
+      directory = "/markup_djot"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+    new {
+      `package-ecosystem` = "mix"
+      directory = "/markup_carve"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+    new {
+      `package-ecosystem` = "cargo"
+      directory = "/markup_djot/native/markup_djot_nif"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+    new {
+      `package-ecosystem` = "cargo"
+      directory = "/markup_carve/native/markup_carve_nif"
+      schedule { interval = "weekly" }
+      cooldown { `default-days` = 7 }
+    }
+  }
+}

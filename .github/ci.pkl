@@ -1,0 +1,110 @@
+amends "@com.github.actions/Workflow.pkl"
+
+import "catalog.pkl"
+import "@com.github.actions/Workflow.pkl"
+
+name = "CI"
+
+on {
+  pull_request {
+    branches { "main" }
+  }
+  push {
+    branches { "main" }
+  }
+  merge_group {}
+  workflow_dispatch {}
+}
+
+permissions {
+  contents = "read"
+}
+
+// Pull requests share a group per branch and cancel superseded runs; other events get a
+// unique group (run_id) so pushes to main always finish.
+concurrency {
+  group = "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  `cancel-in-progress` = true
+}
+
+/// One test job per package. `nif` is the crate directory under `<dir>/native`, or null
+/// for pure-Elixir packages.
+local function packageJob(title: String, dir: String, nif: String?): Workflow.Job = new Workflow.Job {
+  name = title
+  `runs-on` = "ubuntu-24.04"
+  env {
+    ["MIX_ENV"] = "test"
+    ["MISE_ENABLE_TOOLS"] = if (nif == null) "elixir,erlang" else "elixir,erlang,rust"
+  }
+  defaults {
+    run {
+      `working-directory` = dir
+    }
+  }
+  steps {
+    catalog.`actions/checkout@v7`
+    catalog.`jdx/mise-action@v5`
+    (catalog.`actions/cache@v6`) {
+      name = "Cache Elixir deps and build"
+      with {
+        pathList {
+          "\(dir)/deps"
+          "\(dir)/_build"
+          when (nif != null) { "\(dir)/native/\(nif)/target" }
+        }
+        key =
+          if (nif == null)
+            "\(dir)-build-${{ hashFiles('mise.lock') }}-${{ hashFiles('\(dir)/mix.lock') }}"
+          else
+            "\(dir)-build-${{ hashFiles('mise.lock') }}-${{ hashFiles('\(dir)/mix.lock', '\(dir)/native/\(nif)/Cargo.lock') }}"
+        `restore-keys` = "\(dir)-build-${{ hashFiles('mise.lock') }}-"
+      }
+    }
+    new {
+      name = "Install Elixir dependencies"
+      run = "mix deps.get"
+    }
+    new {
+      name = "Check formatting"
+      run =
+        if (nif == null)
+          "mix format --check-formatted"
+        else
+          """
+          mix format --check-formatted
+          cargo fmt --manifest-path native/\(nif)/Cargo.toml --check
+          """
+    }
+    when (nif != null) {
+      new {
+        name = "Clippy"
+        run = "cargo clippy --manifest-path native/\(nif)/Cargo.toml -- -D warnings"
+      }
+    }
+    new {
+      name = "Run tests"
+      run = "mix test --warnings-as-errors"
+    }
+  }
+}
+
+jobs {
+  ["core"] = packageJob("Test markup", "core", null)
+  ["markup_markdown"] = packageJob("Test markup_markdown", "markup_markdown", null)
+  ["markup_djot"] = packageJob("Test markup_djot", "markup_djot", "markup_djot_nif")
+  ["markup_carve"] = packageJob("Test markup_carve", "markup_carve", "markup_carve_nif")
+  ["workflows"] {
+    name = "Generated workflows are up to date"
+    `runs-on` = "ubuntu-24.04"
+    env {
+      ["MISE_ENABLE_TOOLS"] = "pkl"
+    }
+    steps {
+      catalog.`actions/checkout@v7`
+      catalog.`jdx/mise-action@v5`
+      new {
+        run = "mise run check-workflows"
+      }
+    }
+  }
+}
