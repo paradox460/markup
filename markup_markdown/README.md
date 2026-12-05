@@ -12,6 +12,13 @@ parsed and rendered by [comrak](https://github.com/kivikakk/comrak) through
 [`mdex_native`](https://hex.pm/packages/mdex_native). The document API, plugins, HEEx,
 the sigil and streaming come from `markup` (see its docs).
 
+| markup_markdown | mdex_native | comrak |
+| --- | --- | --- |
+| 0.1.x | 0.3.6 | 1.3.0 |
+
+comrak comes in through `mdex_native` (`{:mdex_native, "~> 0.3.6"}` in `mix.exs`), so
+the comrak version is whatever that `mdex_native` release bundles.
+
 ## Installation
 
 ```elixir
