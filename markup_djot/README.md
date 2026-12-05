@@ -12,6 +12,13 @@
 parser, renderer, syntax highlighting and sanitize defaults; the document API,
 plugins, HEEx, the sigil and streaming come from `markup` (see its docs).
 
+| markup_djot | jotdown |
+| --- | --- |
+| 0.1.x | 0.10.0 |
+
+The NIF depends on `jotdown = "0.10.0"` in `native/markup_djot_nif/Cargo.toml`, and
+`Cargo.lock` holds the exact build.
+
 ## Installation
 
 ```elixir
