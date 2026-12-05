@@ -1,3 +1,4 @@
+#:schema https://mise.jdx.dev/schema/mise.json
 min_version = "2025.6.8"
 
 [tools]
@@ -8,6 +9,9 @@ pkl = "0.33"
 
 [settings]
 lockfile = true
+
+[bootstrap.packages]
+fish = "latest"
 
 [tasks.update-workflows]
 description = "Generate .github/workflows and .github/dependabot.yml from .github/index.pkl"

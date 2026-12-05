@@ -1,0 +1,78 @@
+#!/usr/bin/env fish
+#MISE description="Tag, build the NIFs for, and publish a package to Hex"
+#USAGE arg "<package>" help="Package to release" {
+#USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
+#USAGE }
+#USAGE flag "--dry-run" help="Run the checks and build the package, without tagging or publishing"
+#USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
+
+source (status dirname)/_lib.fish
+
+set -g pkg $usage_package
+set -g dry_run (set -q usage_dry_run; and echo $usage_dry_run; or echo false)
+set -l dir (pkg_dir $pkg)
+set -l native (pkg_native $pkg)
+# An empty fish list expands to no arguments.
+set -l yes
+test "$usage_yes" = true; and set yes --yes
+
+if test $dry_run = true
+    mise run release:check $pkg --dry-run
+else
+    mise run release:check $pkg
+end
+or exit 1
+
+set -l pkg_version (jj file show -r main@origin $dir/mix.exs | read_version)
+set -l tag $pkg-v$pkg_version
+
+step "Tagging $tag"
+if test $dry_run = true
+    echo "dry run: would tag main@origin as $tag and push it"
+else
+    jj tag set $tag -r main@origin; or die "jj tag set failed"
+    jj git push --tag $tag; or die "pushing $tag failed"
+end
+
+if test -n "$native"
+    set -l workflow (pkg_workflow $pkg)
+
+    step "Building NIFs ($workflow)"
+    if test $dry_run = true
+        echo "dry run: would wait for $workflow on $tag"
+    else
+        set -l run
+        for attempt in (seq 30)
+            set run (gh run list --workflow $workflow --branch $tag --json databaseId --jq '.[0].databaseId // empty')
+            test -n "$run"; and break
+            sleep 10
+        end
+        test -n "$run"; or die "no $workflow run started for $tag"
+
+        gh run watch $run --exit-status; or die "$workflow failed for $tag"
+    end
+
+    step "Downloading NIF checksums"
+    if test $dry_run = true; and not gh release view $tag >/dev/null 2>&1
+        echo "dry run: would run mix rustler_precompiled.download $native --all"
+    else
+        in_dir $dir mix rustler_precompiled.download $native --all --print
+        or die "downloading the NIF checksums failed"
+    end
+end
+
+step "Publishing $pkg $pkg_version"
+if test $dry_run = true
+    echo "dry run: would publish the package (MARKUP_HEX=1) and docs to Hex"
+else
+    # MARKUP_HEX=1 swaps the add-ons' `../core` path dependency for `markup` from Hex.
+    # The docs build compiles against the path dependency, so it runs without it.
+    in_dir $dir env MARKUP_HEX=1 mix hex.publish package $yes
+    or die "publishing $pkg failed"
+
+    in_dir $dir mix hex.publish docs $yes
+    or die "publishing the $pkg docs failed"
+
+    echo
+    echo "Released https://hex.pm/packages/$pkg/$pkg_version"
+end

@@ -1,0 +1,40 @@
+#!/usr/bin/env fish
+#MISE description="Set a package's version, and keep the add-ons' markup requirement in step"
+#USAGE arg "<package>" help="Package to bump" {
+#USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
+#USAGE }
+#USAGE arg "<version>" help="New version, e.g. 0.2.0"
+
+source (status dirname)/_lib.fish
+
+set -l pkg $usage_package
+# `version` is read-only in fish (it's fish's own version), hence `new_version`.
+set -l new_version $usage_version
+set -l dir (pkg_dir $pkg)
+
+version_valid $new_version; or die "$new_version isn't a valid version"
+
+set -l old (read_version <$dir/mix.exs)
+replace_in_file $dir/mix.exs '(?m)^  @version "[^"]*"' "  @version \"$new_version\""
+or die "no @version in $dir/mix.exs"
+echo "$pkg: $old -> $new_version"
+
+# The add-ons publish against `markup` from Hex. If the new core version falls outside
+# their requirement, widen it to the new minor so they can be released against it.
+if test $pkg = markup
+    set -l minor (string split . -- $new_version)[1..2]
+    set minor (string join . $minor).0
+
+    for addon in $PACKAGES[2..]
+        set -l req (markup_requirement $addon)
+
+        if not version_matches $new_version $req
+            replace_in_file $addon/mix.exs 'do: \{:markup, "[^"]*"\}' "do: {:markup, \"~> $minor\"}"
+            or die "no markup requirement in $addon/mix.exs"
+            echo "$addon: markup requirement $req -> ~> $minor (release $addon after markup)"
+        end
+    end
+end
+
+echo
+echo "Commit and push the bump to main, then run: mise run release $pkg"

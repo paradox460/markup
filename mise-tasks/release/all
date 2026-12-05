@@ -1,0 +1,21 @@
+#!/usr/bin/env fish
+#MISE description="Release every package whose version isn't on Hex yet, in dependency order"
+#USAGE flag "--dry-run" help="Run the checks and build each package, without tagging or publishing"
+#USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
+
+source (status dirname)/_lib.fish
+
+# An empty fish list expands to no arguments.
+set -l flags
+test "$usage_dry_run" = true; and set -a flags --dry-run
+test "$usage_yes" = true; and set -a flags --yes
+
+for pkg in $PACKAGES
+    set -l pkg_version (read_version <(pkg_dir $pkg)/mix.exs)
+
+    if on_hex $pkg $pkg_version
+        echo "$pkg $pkg_version is already on Hex, skipping"
+    else
+        mise run release $pkg $flags; or exit 1
+    end
+end
