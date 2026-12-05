@@ -107,7 +107,7 @@ defmodule Markup.Carve.HEExTest do
     test "script and style contents keep their braces" do
       html =
         "```=html\n<script>if (a) { b() }</script>\n```\n\nx { y }\n"
-        |> Markup.to_heex!(language: :carve)
+        |> Markup.to_heex!(language: :carve, render: [raw_html: true])
         |> to_s()
 
       assert html =~ "<script>if (a) { b() }</script>"
@@ -135,7 +135,7 @@ defmodule Markup.Carve.HEExTest do
 
             Markup.Document.update_nodes(
               doc,
-              %Markup.Carve.CodeBlock{lang: "diagram"},
+              %Markup.Carve.CodeBlock{syntax: "diagram"},
               fn block ->
                 content =
                   Markup.safe_html(block.literal,

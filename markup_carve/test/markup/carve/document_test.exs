@@ -74,19 +74,19 @@ defmodule Markup.Carve.DocumentTest do
 
     test "options merge and validate" do
       doc =
-        Markup.new(language: :carve, render: [safe: true], parse: [positions: true])
+        Markup.new(language: :carve, render: [raw_html: true], parse: [positions: true])
         |> Document.put_options(render: [sections: false])
-        |> Document.put_options(parse: [ascii_heading_ids: :fold])
+        |> Document.put_options(parse: [heading_ids: :ascii])
         |> Document.assign(:a, 1)
         |> Document.assign(b: 2)
 
       render = Document.get_option(doc, :render)
-      assert render[:safe] == true
+      assert render[:raw_html] == true
       assert render[:sections] == false
       assert render[:mode] == :interactive
 
       assert Enum.sort(Document.get_option(doc, :parse)) ==
-               [ascii_heading_ids: :fold, lowercase_heading_ids: false, positions: true]
+               [heading_ids: :ascii, positions: true]
 
       assert Document.get_option(doc, :assigns) == %{a: 1, b: 2}
 
@@ -109,11 +109,14 @@ defmodule Markup.Carve.DocumentTest do
 
     test "extensions merge by name" do
       doc =
-        Markup.new(language: :carve, extensions: [:toc, heading_permalinks: [symbol: "#"]])
+        Markup.new(
+          language: :carve,
+          extensions: [:table_of_contents, heading_permalinks: [symbol: "#"]]
+        )
         |> Document.put_options(extensions: [:spoiler, heading_permalinks: [symbol: "§"]])
 
       assert Document.get_option(doc, :extensions) ==
-               [toc: [], heading_permalinks: [symbol: "§"], spoiler: []]
+               [table_of_contents: [], heading_permalinks: [symbol: "§"], spoiler: []]
     end
   end
 
@@ -176,17 +179,19 @@ defmodule Markup.Carve.DocumentTest do
       %{doc: Markup.parse_document!("![a](b.png)\n^ cap\n", language: :carve)}
     end
 
-    test "access reaches a figure target", %{doc: doc} do
+    test "access reaches a caption and its image", %{doc: doc} do
       assert [%Markup.Carve.Image{url: "b.png"}] = doc[Markup.Carve.Image]
+      assert [%Markup.Carve.Caption{}] = doc[Markup.Carve.Caption]
     end
 
-    test "a figure target cannot be removed", %{doc: doc} do
-      assert_raise ArgumentError, "cannot remove target of Markup.Carve.Figure", fn ->
+    test "a caption can be removed", %{doc: doc} do
+      doc =
         Markup.traverse_and_update(doc, fn
-          %Markup.Carve.Image{} -> nil
+          %Markup.Carve.Caption{} -> nil
           node -> node
         end)
-      end
+
+      assert [%Markup.Carve.Paragraph{caption: nil}] = doc.nodes
     end
   end
 end

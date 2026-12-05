@@ -1,29 +1,45 @@
 defmodule Markup.Carve.Extensions do
   @moduledoc false
-  # carve-rs built-in extensions by name (the engine's registry keys, snake_cased),
-  # with NimbleOptions schemas for the ones that take options. No defaults: an
-  # omitted option keeps the engine's default.
-
-  @names ~w(
-    autolink citations code_callouts code_group color_swatch details external_links
-    fenced_render fenced_render_abc fenced_render_chart fenced_render_d2
-    fenced_render_graphviz fenced_render_plantuml fenced_render_vega_lite
-    fenced_render_wavedrom glossary heading_level_shift heading_numbers
-    heading_permalinks heading_reference img_fence index list_table math_block
-    smart_quotes semantic_span spoiler tabs tab_normalize table_of_contents toc wikilinks
-  )a
+  # carve-rs standard extensions by name (snake_case), with NimbleOptions
+  # schemas for the ones that take options. No defaults: an omitted option keeps
+  # the engine's default.
 
   @schemas %{
     autolink: [allowed_schemes: [type: {:list, :string}]],
+    citations: [mode: [type: {:in, [:numbered, :author_date]}]],
+    code_callouts: [],
     code_group: [
+      mode: [type: {:in, [:css, :aria]}],
       wrapper_class: [type: :string],
       panel_class: [type: :string],
       label_class: [type: :string],
       radio_class: [type: :string],
-      id_prefix: [type: :string]
+      id_prefix: [type: :string],
+      group_label: [type: :string]
     ],
+    color_swatch: [
+      position: [type: {:in, [:before, :after, :none]}],
+      shape: [type: {:in, [:square, :round, :ring]}],
+      tint: [type: :boolean],
+      reveal: [type: :boolean]
+    ],
+    details: [],
     external_links: [target: [type: :string], rel: [type: :string], nofollow: [type: :boolean]],
-    heading_level_shift: [shift: [type: {:in, 0..255}]],
+    fenced_render: [
+      languages: [type: {:list, :string}, required: true],
+      css_class: [type: :string],
+      tag: [type: {:in, [:pre, :div]}],
+      content_mode: [type: {:in, [:text, :json]}],
+      wrap_in_figure: [type: :boolean],
+      figure_class: [type: :string],
+      label: [type: :string]
+    ],
+    glossary: [],
+    heading_numbers: [
+      min_level: [type: {:in, 1..6}],
+      label: [type: :string],
+      crossref: [type: {:in, [:number, :number_title, :title]}]
+    ],
     heading_permalinks: [
       symbol: [type: :string],
       css_class: [type: :string],
@@ -35,54 +51,71 @@ defmodule Markup.Carve.Extensions do
       lowercase_ids: [type: :boolean]
     ],
     heading_reference: [css_class: [type: :string]],
-    math_block: [language: [type: :string]],
-    wikilinks: [css_class: [type: :string], new_window: [type: :boolean]],
-    heading_numbers: [
-      min_level: [type: {:in, 1..6}],
-      label: [type: :string],
-      crossref: [type: {:in, [:number, :number_title, :title]}]
+    img_fence: [],
+    index: [backref_label: [type: :string]],
+    inline_footnotes_to_parentheses: [],
+    link_policy: [
+      allowed_schemes: [type: {:list, :string}],
+      denied_schemes: [type: {:list, :string}],
+      allowed_domains: [type: {:list, :string}],
+      denied_domains: [type: {:list, :string}],
+      allow_external: [type: :boolean],
+      allow_internal: [type: :boolean],
+      rel: [type: {:list, :string}],
+      base_host: [type: :string]
     ],
+    list_table: [],
+    math_block: [language: [type: :string]],
+    semantic_span: [],
+    smart_quotes: [
+      locale: [type: :string],
+      open_double_quote: [type: :string],
+      close_double_quote: [type: :string],
+      open_single_quote: [type: :string],
+      close_single_quote: [type: :string]
+    ],
+    spoiler: [],
+    tab_normalize: [width: [type: :pos_integer]],
     table_of_contents: [
       min_level: [type: {:in, 1..6}],
       max_level: [type: {:in, 1..6}],
       list_type: [type: {:in, [:ul, :ol]}],
       css_class: [type: :string],
       position: [type: {:in, [:top, :bottom]}],
-      lowercase_ids: [type: :boolean]
+      collapsible: [type: :boolean],
+      summary: [type: :string],
+      open: [type: :boolean]
     ],
-    tabs: [
-      mode: [type: {:in, [:css, :aria]}],
-      wrapper_class: [type: :string],
-      tab_class: [type: :string],
-      label_class: [type: :string],
-      radio_class: [type: :string],
-      id_prefix: [type: :string]
-    ],
-    fenced_render: [
-      languages: [type: {:list, :string}],
-      css_class: [type: :string],
-      tag: [type: :string],
-      content_mode: [type: {:in, [:text, :json]}],
-      wrap_in_figure: [type: :boolean],
-      figure_class: [type: :string]
-    ],
-    img_fence: [
-      allow_style: [type: :boolean],
-      allow_links: [type: :boolean],
-      allow_animation: [type: :boolean],
-      allow_external_images: [type: :boolean]
-    ]
+    tabs: [mode: [type: {:in, [:css, :aria]}]],
+    toc_placement: [],
+    wikilinks: [css_class: [type: :string], new_window: [type: :boolean]]
   }
+
+  @preset_schema [
+    css_class: [type: :string],
+    tag: [type: {:in, [:pre, :div]}],
+    wrap_in_figure: [type: :boolean],
+    figure_class: [type: :string],
+    label: [type: :string]
+  ]
 
   @preset_languages %{
     fenced_render_abc: ["abc"],
     fenced_render_chart: ["chart"],
     fenced_render_d2: ["d2"],
     fenced_render_graphviz: ["dot", "graphviz"],
+    fenced_render_mermaid: ["mermaid"],
     fenced_render_plantuml: ["plantuml", "puml"],
     fenced_render_vega_lite: ["vega-lite"],
     fenced_render_wavedrom: ["wavedrom"]
   }
+
+  @schemas Map.merge(
+             @schemas,
+             Map.new(@preset_languages, fn {name, _} -> {name, @preset_schema} end)
+           )
+
+  @names @schemas |> Map.keys() |> Enum.sort()
 
   @type t :: [{atom(), keyword()}]
 
@@ -95,10 +128,9 @@ defmodule Markup.Carve.Extensions do
   # options win, at the first one's position.
   @spec validate!(list()) :: t()
   def validate!(list) when is_list(list) do
-    Enum.reduce(list, [], fn entry, acc ->
-      {name, opts} = entry!(entry)
-      put(acc, name, opts)
-    end)
+    list
+    |> Enum.map(&entry!/1)
+    |> Enum.reduce([], fn {n, o}, acc -> put(acc, n, o) end)
   end
 
   @doc false
@@ -108,38 +140,34 @@ defmodule Markup.Carve.Extensions do
   def merge(current, new), do: Enum.reduce(new, current, fn {n, o}, acc -> put(acc, n, o) end)
 
   defp put(acc, name, opts) do
-    if Keyword.has_key?(acc, name),
-      do:
-        Enum.map(acc, fn
-          {^name, _} -> {name, opts}
-          other -> other
-        end),
+    if List.keymember?(acc, name, 0),
+      do: List.keyreplace(acc, name, 0, {name, opts}),
       else: acc ++ [{name, opts}]
   end
 
   defp entry!({name, opts}) when is_atom(name) and is_list(opts) do
     name!(name)
-    {name, NimbleOptions.validate!(opts, Map.get(@schemas, name, []))}
+    {name, NimbleOptions.validate!(opts, Map.fetch!(@schemas, name))}
   end
 
   defp entry!(name) when is_atom(name), do: entry!({name, []})
 
   defp entry!(other), do: raise(ArgumentError, "invalid carve extension entry: #{inspect(other)}")
 
-  defp name!(name) when name in @names, do: :ok
+  defp name!(name) when is_map_key(@schemas, name), do: :ok
 
   defp name!(name) do
     raise ArgumentError,
-          "unknown carve extension #{inspect(name)}; supported: #{Enum.map_join(@names, ", ", &inspect/1)}"
+          "unknown carve extension #{inspect(name)}; expected one of #{inspect(@names)}"
   end
 
   @doc false
-  # The NIF's spelling: registry (kebab) keys, option keys as strings, atom values kebab-cased.
+  # The NIF's spelling: option keys as strings, atom values kebab-cased.
   @spec to_native(t()) :: [{String.t(), [{String.t(), term()}]}]
   def to_native(list) do
-    Enum.map(list, fn {name, opts} ->
-      {kebab(name), Enum.map(opts, fn {key, value} -> {Atom.to_string(key), value(value)} end)}
-    end)
+    for {name, opts} <- list do
+      {Atom.to_string(name), for({k, v} <- opts, do: {Atom.to_string(k), value(v)})}
+    end
   end
 
   defp value(value) when is_boolean(value), do: value
@@ -154,8 +182,9 @@ defmodule Markup.Carve.Extensions do
   @spec claimed_languages(t()) :: [String.t()]
   def claimed_languages(list) do
     Enum.flat_map(list, fn
-      {:fenced_render, opts} -> Keyword.get(opts, :languages, ["mermaid"])
+      {:fenced_render, opts} -> Keyword.get(opts, :languages, [])
       {:math_block, opts} -> [Keyword.get(opts, :language, "math")]
+      {:img_fence, _} -> ["img", "image"]
       {name, _} -> Map.get(@preset_languages, name, [])
     end)
   end

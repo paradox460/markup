@@ -39,7 +39,6 @@ defmodule Markup.CarveTest do
 
     for opts <- [
           [],
-          [render: [safe: true, allow_raw: true]],
           [render: [profile: :comment, allow_raw: true]]
         ] do
       test "renders verbatim in block and inline position with #{inspect(opts)}", %{doc: doc} do
@@ -51,7 +50,7 @@ defmodule Markup.CarveTest do
       end
     end
 
-    for render <- [[safe: true], [profile: :comment], [profile: :full]] do
+    for render <- [[profile: :comment], [profile: :minimal]] do
       test "is rejected with #{inspect(render)} unless allow_raw", %{doc: doc} do
         assert {:error, %Markup.Carve.Error{reason: :raw_not_allowed}} =
                  Markup.to_html(doc, language: :carve, render: unquote(render))
@@ -93,7 +92,7 @@ defmodule Markup.CarveTest do
 
     test "other formats" do
       assert ~MU"/hi/ *there*"carveMD == "*hi* **there**\n"
-      assert ~MU"#  Title"carveCARVE == "# Title\n"
+      assert ~MU"#  Title"carveCARVE == "= Title\n"
     end
   end
 end

@@ -1,23 +1,21 @@
 defmodule Markup.Carve.Attributes do
   @moduledoc """
-  A node's attributes, as carve's AST carries them.
+  A node's attributes, as carve's tree carries them.
 
     * `id` - the `#id`, or `nil`
     * `classes` - the `.class` names, in order
-    * `key_values` - other `key=value` pairs (string keys)
-    * `order` - the written order of the slots, as `"#id"`, `".class"` or a
-      key name; `[]` when not recorded. `:carve` output uses it.
+    * `key_values` - other `key=value` pairs, in written order, as
+      `{key, value}` tuples with string keys
 
   Every function accepts `nil` as an empty set and returns a struct.
   """
 
-  defstruct id: nil, classes: [], key_values: %{}, order: []
+  defstruct id: nil, classes: [], key_values: []
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
           classes: [String.t()],
-          key_values: %{String.t() => String.t()},
-          order: [String.t()]
+          key_values: [{String.t(), String.t()}]
         }
 
   @doc """
@@ -25,7 +23,7 @@ defmodule Markup.Carve.Attributes do
   space for `"class"`, and the key/value entry for anything else. Returns `nil`
   when the key isn't set.
 
-      iex> attrs = %Markup.Carve.Attributes{id: "x", classes: ["a", "b"], key_values: %{"k" => "v"}}
+      iex> attrs = %Markup.Carve.Attributes{id: "x", classes: ["a", "b"], key_values: [{"k", "v"}]}
       iex> Markup.Carve.Attributes.get(attrs, "class")
       "a b"
       iex> Markup.Carve.Attributes.get(attrs, "id")
@@ -40,48 +38,49 @@ defmodule Markup.Carve.Attributes do
   def get(%__MODULE__{id: id}, "id"), do: id
   def get(%__MODULE__{classes: []}, "class"), do: nil
   def get(%__MODULE__{classes: classes}, "class"), do: Enum.join(classes, " ")
-  def get(%__MODULE__{key_values: kv}, key), do: Map.get(kv, key)
+
+  def get(%__MODULE__{key_values: kv}, key) do
+    case List.keyfind(kv, key, 0) do
+      {_, value} -> value
+      nil -> nil
+    end
+  end
 
   @doc """
-  Sets `key`. `"class"` replaces the classes with the whitespace-split value.
+  Sets `key`. `"class"` replaces the classes with the whitespace-split value; a
+  new key is appended, an existing one keeps its place.
 
       iex> Markup.Carve.Attributes.put(nil, "class", "a b")
       %Markup.Carve.Attributes{classes: ["a", "b"]}
-      iex> Markup.Carve.Attributes.put(%Markup.Carve.Attributes{id: "x", order: ["#id"]}, "k", "v")
-      %Markup.Carve.Attributes{id: "x", key_values: %{"k" => "v"}, order: ["#id", "k"]}
+      iex> Markup.Carve.Attributes.put(%Markup.Carve.Attributes{id: "x"}, "k", "v")
+      %Markup.Carve.Attributes{id: "x", key_values: [{"k", "v"}]}
   """
   @spec put(t() | nil, String.t(), String.t()) :: t()
   def put(attrs, key, value) do
     attrs = attrs || %__MODULE__{}
 
-    attrs =
-      case key do
-        "id" -> %{attrs | id: value}
-        "class" -> %{attrs | classes: String.split(value)}
-        key -> %{attrs | key_values: Map.put(attrs.key_values, key, value)}
-      end
-
-    add_slot(attrs, slot(key))
+    case key do
+      "id" -> %{attrs | id: value}
+      "class" -> %{attrs | classes: String.split(value)}
+      key -> %{attrs | key_values: put_kv(attrs.key_values, key, value)}
+    end
   end
 
   @doc """
   Removes `key`.
 
-      iex> Markup.Carve.Attributes.delete(%Markup.Carve.Attributes{id: "x", classes: ["a"], order: ["#id", ".class"]}, "class")
-      %Markup.Carve.Attributes{id: "x", order: ["#id"]}
+      iex> Markup.Carve.Attributes.delete(%Markup.Carve.Attributes{id: "x", classes: ["a"]}, "class")
+      %Markup.Carve.Attributes{id: "x"}
   """
   @spec delete(t() | nil, String.t()) :: t()
   def delete(attrs, key) do
     attrs = attrs || %__MODULE__{}
 
-    attrs =
-      case key do
-        "id" -> %{attrs | id: nil}
-        "class" -> %{attrs | classes: []}
-        key -> %{attrs | key_values: Map.delete(attrs.key_values, key)}
-      end
-
-    %{attrs | order: Elixir.List.delete(attrs.order, slot(key))}
+    case key do
+      "id" -> %{attrs | id: nil}
+      "class" -> %{attrs | classes: []}
+      key -> %{attrs | key_values: List.keydelete(attrs.key_values, key, 0)}
+    end
   end
 
   @doc """
@@ -93,7 +92,7 @@ defmodule Markup.Carve.Attributes do
   @spec add_class(t() | nil, String.t()) :: t()
   def add_class(attrs, class) do
     attrs = attrs || %__MODULE__{}
-    add_slot(%{attrs | classes: attrs.classes ++ [class]}, ".class")
+    %{attrs | classes: attrs.classes ++ [class]}
   end
 
   @doc """
@@ -108,13 +107,9 @@ defmodule Markup.Carve.Attributes do
   def empty?(nil), do: true
   def empty?(%__MODULE__{} = attrs), do: attrs == %__MODULE__{}
 
-  defp slot("id"), do: "#id"
-  defp slot("class"), do: ".class"
-  defp slot(key), do: key
-
-  defp add_slot(%__MODULE__{order: []} = attrs, _slot), do: attrs
-
-  defp add_slot(%__MODULE__{order: order} = attrs, slot) do
-    if slot in order, do: attrs, else: %{attrs | order: order ++ [slot]}
+  defp put_kv(kv, key, value) do
+    if List.keymember?(kv, key, 0),
+      do: List.keyreplace(kv, key, 0, {key, value}),
+      else: kv ++ [{key, value}]
   end
 end

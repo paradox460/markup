@@ -1,5 +1,5 @@
-# test/fixtures/ast-schema.json is carve's resources/ast-schema.json at
-# markup-carve/carve commit 04bfdf309c66f951af12728d2d4eb5453b647c33.
+# test/fixtures/ast-schema.json is spec-data/ast-schema.json from carve-rs 0.2.0
+# (markup-carve/carve commit 8d4bd6530fece8d0ba2823f426faf373464f5ec9).
 defmodule Markup.Carve.ASTTest do
   use ExUnit.Case, async: true
 

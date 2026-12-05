@@ -43,9 +43,9 @@ defmodule Markup.Carve.SyntaxHighlight do
       end)
 
     classes =
-      case block.attrs.key_values do
-        %{"pre_class" => pre_class} -> String.split(pre_class)
-        _ -> []
+      case Attributes.get(block.attrs, "pre_class") do
+        nil -> []
+        pre_class -> String.split(pre_class)
       end
 
     %{block | attrs: Enum.reduce(classes, attrs, &Attributes.add_class(&2, &1))}
@@ -59,7 +59,7 @@ defmodule Markup.Carve.SyntaxHighlight do
     with {:ok, highlighter} <- highlighter(config[:engine], config[:opts]) do
       {doc, error} =
         Markup.traverse_and_update(doc, nil, fn
-          %Markup.Carve.CodeBlock{lang: lang} = block, nil when lang not in [nil, ""] ->
+          %Markup.Carve.CodeBlock{syntax: lang} = block, nil when lang not in [nil, ""] ->
             if lang in claimed do
               {strip(block), nil}
             else
@@ -104,13 +104,13 @@ defmodule Markup.Carve.SyntaxHighlight do
     opts = NimbleOptions.validate!(opts, @syntect_schema)
 
     {:ok,
-     fn %Markup.Carve.CodeBlock{lang: lang, literal: content, header: header, attrs: attrs} ->
+     fn %Markup.Carve.CodeBlock{syntax: lang, literal: content, title: title, attrs: attrs} ->
        get = &Attributes.get(attrs, &1)
 
        options = %{
          theme: get.("theme") || opts[:theme],
          pre_class: join_classes([opts[:pre_class], get.("pre_class"), get.("class")]),
-         pre_attrs: pre_attrs(attrs, header),
+         pre_attrs: pre_attrs(attrs, title),
          highlight_lines: parse_lines(get.("highlight_lines")),
          highlight_lines_style: get.("highlight_lines_style"),
          highlight_lines_class: get.("highlight_lines_class")
@@ -133,7 +133,7 @@ defmodule Markup.Carve.SyntaxHighlight do
         end
 
       {:ok,
-       fn %Markup.Carve.CodeBlock{lang: lang, literal: content, attrs: attrs} ->
+       fn %Markup.Carve.CodeBlock{syntax: lang, literal: content, attrs: attrs} ->
          fopts = lumis_options(name, Keyword.put(base, :language, lang), attrs)
 
          case Lumis.highlight(content, formatter: {name, fopts}) do
@@ -146,15 +146,24 @@ defmodule Markup.Carve.SyntaxHighlight do
     end
   end
 
-  defp pre_attrs(attrs, header) do
+  defp pre_attrs(attrs, title) do
     id = Attributes.get(attrs, "id")
-    key_values = if attrs, do: attrs.key_values, else: %{}
+    key_values = if attrs, do: attrs.key_values, else: []
+    title = title && title |> Enum.flat_map(&Enum.to_list/1) |> plain_text()
 
     Enum.concat([
       if(id, do: [{"id", id}], else: []),
-      if(header, do: [{"title", header}], else: []),
+      if(title in [nil, ""], do: [], else: [{"title", title}]),
       for({k, v} <- key_values, k not in @decorators, do: {k, v})
     ])
+  end
+
+  defp plain_text(nodes) do
+    Enum.map_join(nodes, fn
+      %{literal: text} when is_binary(text) -> text
+      %Markup.Carve.SmartPunctuation{glyph: glyph} -> glyph
+      _ -> ""
+    end)
   end
 
   defp lumis_options(name, fopts, attrs) do
