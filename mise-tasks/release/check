@@ -1,8 +1,9 @@
 #!/usr/bin/env fish
-#MISE description="Check that a package is ready to release from main@origin"
+#MISE description="Check that a package is ready to release from a pushed revision"
 #USAGE arg "<package>" help="Package to check" {
 #USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
 #USAGE }
+#USAGE flag "-r --rev <revision>" default="main@origin" help="jj revision to release (change id, commit id or bookmark); it must be pushed"
 #USAGE flag "--dry-run" help="Report blocking problems as warnings"
 
 source (status dirname)/_lib.fish
@@ -11,38 +12,48 @@ set -g pkg $usage_package
 set -g dry_run (set -q usage_dry_run; and echo $usage_dry_run; or echo false)
 set -l dir (pkg_dir $pkg)
 
-step "Fetching origin"
-jj git fetch --quiet; or die "jj git fetch failed"
+# release:all fetches once before running releases in parallel; concurrent fetches
+# would contend for the repo lock.
+if not set -q MARKUP_RELEASE_FETCHED
+    step "Fetching origin"
+    jj git fetch --quiet; or die "jj git fetch failed"
+end
 
-# Releases are cut from what's on GitHub, and Hex gets the local files, so the two must match.
-set -l sha (jj log -r main@origin --no-graph -T commit_id); or die "no main@origin"
-# `version` is read-only in fish (it's fish's own version), hence `pkg_version`.
-set -l pkg_version (jj file show -r main@origin $dir/mix.exs | read_version)
-test -n "$pkg_version"; or die "no @version in $dir/mix.exs at main@origin"
+# Releases are cut from a commit on GitHub (the NIF workflows build its tag, and CI ran on
+# it), and the package is exported from that same commit.
+set -l sha (resolve_revision $usage_rev); or die "$usage_rev doesn't name one revision"
 set -l short (string sub -l 12 -- $sha)
+# `version` is read-only in fish (it's fish's own version), hence `pkg_version`.
+set -l pkg_version (jj file show -r $sha $dir/mix.exs | read_version)
+test -n "$pkg_version"; or die "no @version in $dir/mix.exs at $short"
 set -l tag $pkg-v$pkg_version
-echo "$pkg $pkg_version at main@origin ($short), tag $tag"
+echo "$pkg $pkg_version at $usage_rev ($short), tag $tag"
 
-step "Working copy"
-if test -n "$(jj diff --from main@origin --to @ --name-only)"
-    jj diff --from main@origin --to @ --summary
-    fail_or_warn "the working copy differs from main@origin; push or set aside these changes"
+step Revision
+if test -z "$(jj log -r "$sha & ::remote_bookmarks(remote=origin)" --no-graph -T commit_id)"
+    fail_or_warn "$short isn't pushed to origin; push it first"
 else
-    echo "matches main@origin"
+    echo "$short is on origin"
 end
 
 step Version
 if on_hex $pkg $pkg_version
     die "$pkg $pkg_version is already on Hex; bump it with: mise run release:bump $pkg <version>"
 end
-if test -n "$(git ls-remote --tags origin refs/tags/$tag)"
-    die "tag $tag already exists on origin"
+# A tag on this commit is a release that stopped after tagging; `release` picks it up.
+set -l tagged (git ls-remote --tags origin refs/tags/$tag | string split -f1 \t)
+if test -n "$tagged"; and test "$tagged" != $sha
+    die "tag $tag already exists on origin at $(string sub -l 12 -- $tagged), not $short; pass --rev $(string sub -l 12 -- $tagged) to release from it"
 end
-echo "$pkg_version is unreleased"
+if test -n "$tagged"
+    echo "$pkg_version is unreleased; $tag is already on $short, so the release resumes"
+else
+    echo "$pkg_version is unreleased"
+end
 
 if test $pkg != markup
-    set -l req (markup_requirement $dir)
-    set -l core (jj file show -r main@origin core/mix.exs | read_version)
+    set -l req (jj file show -r $sha $dir/mix.exs | markup_requirement)
+    set -l core (jj file show -r $sha core/mix.exs | read_version)
 
     version_matches $core $req
     or die "$pkg requires markup $req, but core is $core; run: mise run release:bump markup $core"
@@ -74,14 +85,14 @@ else
 end
 
 step "Hex package"
-set -l checksums $dir/checksum-*.exs
-if test -n "$(pkg_native $pkg)"; and test (count $checksums) -eq 0
+if test -n "$(pkg_native $pkg)"
     echo "skipped: the NIF checksums are downloaded after the release workflow builds them"
 else
+    set -l src (export_revision $sha); or die "exporting $short failed"
     set -l out (mktemp -d)
-    set -l build (in_dir $dir env MARKUP_HEX=1 mix hex.build -o $out/$pkg.tar 2>&1)
+    set -l build (in_dir $src/$dir env MARKUP_HEX=1 mix hex.build -o $out/$pkg.tar 2>&1)
     set -l build_status $status
-    rm -rf $out
+    rm -rf $src $out
 
     if test $build_status -ne 0
         printf '%s\n' $build
@@ -92,5 +103,5 @@ else
         printf '%s\n' $build | grep -A1 "Dependencies excluded"
         die "the package would publish without some of its dependencies"
     end
-    echo builds
+    echo "builds from $short"
 end

@@ -1,21 +1,89 @@
 #!/usr/bin/env fish
-#MISE description="Release every package whose version isn't on Hex yet, in dependency order"
+#MISE description="Release every package whose version isn't on Hex yet: markup first, then the rest in parallel"
+#USAGE flag "-r --rev <revision>" default="main@origin" help="jj revision to release (change id, commit id or bookmark); it must be pushed"
 #USAGE flag "--dry-run" help="Run the checks and build each package, without tagging or publishing"
 #USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
+#USAGE flag "--serial" help="Release one package at a time, with live output"
 
 source (status dirname)/_lib.fish
 
-# An empty fish list expands to no arguments.
-set -l flags
+jj git fetch --quiet; or die "jj git fetch failed"
+set -l sha (resolve_revision $usage_rev); or die "$usage_rev doesn't name one revision"
+# The releases below skip their own fetch.
+set -gx MARKUP_RELEASE_FETCHED 1
+
+# An empty fish list expands to no arguments. Every package releases from the same commit.
+set -l flags --rev $sha
 test "$usage_dry_run" = true; and set -a flags --dry-run
 test "$usage_yes" = true; and set -a flags --yes
 
-for pkg in $PACKAGES
-    set -l pkg_version (read_version <(pkg_dir $pkg)/mix.exs)
+# Packages at $sha whose version isn't on Hex yet.
+function pending -a sha
+    for pkg in $argv[2..]
+        set -l pkg_version (jj file show -r $sha (pkg_dir $pkg)/mix.exs | read_version)
 
-    if on_hex $pkg $pkg_version
-        echo "$pkg $pkg_version is already on Hex, skipping"
-    else
-        mise run release $pkg $flags; or exit 1
+        if on_hex $pkg $pkg_version
+            echo "$pkg $pkg_version is already on Hex, skipping" >&2
+        else
+            echo $pkg
+        end
     end
 end
+
+# Every add-on depends on `markup` from Hex, so it goes first, on its own.
+if test (count (pending $sha markup)) -gt 0
+    mise run release markup $flags; or die "releasing markup failed"
+end
+
+set -l addons (pending $sha $PACKAGES[2..])
+test (count $addons) -gt 0; or exit 0
+
+if test "$usage_serial" = true; or test (count $addons) -eq 1
+    for pkg in $addons
+        mise run release $pkg $flags; or die "releasing $pkg failed"
+    end
+    exit 0
+end
+
+# The add-ons don't depend on each other. Each runs in the background with its output in
+# a log, which prints whole when it finishes, so the releases don't interleave. Hex
+# confirmation prompts can't be answered from the background, so this needs --yes unless
+# it's a dry run.
+if test "$usage_yes" != true; and test "$usage_dry_run" != true
+    die "parallel releases can't answer Hex's prompts; pass --yes, or --serial to release one at a time"
+end
+
+set -l logs (mktemp -d)
+step "Releasing $addons in parallel"
+
+for pkg in $addons
+    begin
+        mise run release $pkg $flags >$logs/$pkg.log 2>&1 </dev/null
+        echo $status >$logs/$pkg.status
+    end &
+end
+
+# Prints each release as it finishes. fish's `wait` doesn't report a job's exit status, so
+# each job writes its own.
+set -l remaining $addons
+set -l failed
+while test (count $remaining) -gt 0
+    for pkg in $remaining
+        test -f $logs/$pkg.status; or continue
+
+        set -l result (cat $logs/$pkg.status)
+        step "$pkg (exit $result)"
+        cat $logs/$pkg.log
+        test "$result" = 0; or set -a failed $pkg
+        set remaining (string match -v -- $pkg $remaining)
+    end
+    test (count $remaining) -gt 0; and sleep 2
+end
+
+wait
+rm -rf $logs
+
+if test (count $failed) -gt 0
+    die "these releases failed: $failed (rerun with the same --rev to resume them)"
+end
+step "Released $addons"

@@ -3,6 +3,7 @@
 #USAGE arg "<package>" help="Package to release" {
 #USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
 #USAGE }
+#USAGE flag "-r --rev <revision>" default="main@origin" help="jj revision to release (change id, commit id or bookmark); it must be pushed"
 #USAGE flag "--dry-run" help="Run the checks and build the package, without tagging or publishing"
 #USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
 
@@ -17,22 +18,35 @@ set -l yes
 test "$usage_yes" = true; and set yes --yes
 
 if test $dry_run = true
-    mise run release:check $pkg --dry-run
+    mise run release:check $pkg --rev $usage_rev --dry-run
 else
-    mise run release:check $pkg
+    mise run release:check $pkg --rev $usage_rev
 end
 or exit 1
 
-set -l pkg_version (jj file show -r main@origin $dir/mix.exs | read_version)
+# release:check fetched origin and made sure this names one pushed commit.
+set -l sha (resolve_revision $usage_rev); or die "$usage_rev doesn't name one revision"
+set -l short (string sub -l 12 -- $sha)
+set -l pkg_version (jj file show -r $sha $dir/mix.exs | read_version)
 set -l tag $pkg-v$pkg_version
 
 step "Tagging $tag"
-if test $dry_run = true
-    echo "dry run: would tag main@origin as $tag and push it"
+if test -n "$(git ls-remote --tags origin refs/tags/$tag)"
+    # release:check made sure it's on this commit.
+    echo "$tag is already on origin"
+else if test $dry_run = true
+    echo "dry run: would tag $short as $tag and push it"
 else
-    jj tag set $tag -r main@origin; or die "jj tag set failed"
-    jj git push --tag $tag; or die "pushing $tag failed"
+    # Parallel releases share the repo; one tag-and-push at a time keeps jj's operation
+    # log from diverging.
+    lockf -k $MISE_PROJECT_ROOT/.jj/markup-release.lock \
+        fish -c 'jj tag set $argv[1] -r $argv[2]; and jj git push --tag $argv[1]' $tag $sha
+    or die "tagging and pushing $tag failed"
 end
+
+# Everything below builds and publishes from the commit's tree, not the working copy.
+set -l src (export_revision $sha); or die "exporting $short failed"
+set -l pkg_src $src/$dir
 
 if test -n "$native"
     set -l workflow (pkg_workflow $pkg)
@@ -56,23 +70,31 @@ if test -n "$native"
     if test $dry_run = true; and not gh release view $tag >/dev/null 2>&1
         echo "dry run: would run mix rustler_precompiled.download $native --all"
     else
-        in_dir $dir mix rustler_precompiled.download $native --all --print
+        # The download compiles the package against its path dependency, so the export's
+        # ../core stands in for it.
+        in_dir $pkg_src mix deps.get
+        and in_dir $pkg_src mix rustler_precompiled.download $native --all --print
         or die "downloading the NIF checksums failed"
     end
 end
 
-step "Publishing $pkg $pkg_version"
+step "Publishing $pkg $pkg_version from $short"
 if test $dry_run = true
     echo "dry run: would publish the package (MARKUP_HEX=1) and docs to Hex"
 else
-    # MARKUP_HEX=1 swaps the add-ons' `../core` path dependency for `markup` from Hex.
-    # The docs build compiles against the path dependency, so it runs without it.
-    in_dir $dir env MARKUP_HEX=1 mix hex.publish package $yes
+    # MARKUP_HEX=1 swaps the add-ons' `../core` path dependency for `markup` from Hex, and
+    # Mix checks deps before publishing, so they're fetched first. The docs build compiles
+    # against the path dependency, so it fetches again without it.
+    in_dir $pkg_src env MARKUP_HEX=1 mix deps.get
+    and in_dir $pkg_src env MARKUP_HEX=1 mix hex.publish package $yes
     or die "publishing $pkg failed"
 
-    in_dir $dir mix hex.publish docs $yes
+    in_dir $pkg_src mix deps.get
+    and in_dir $pkg_src mix hex.publish docs $yes
     or die "publishing the $pkg docs failed"
 
     echo
     echo "Released https://hex.pm/packages/$pkg/$pkg_version"
 end
+
+rm -rf $src

@@ -226,8 +226,9 @@ that for the `{:markup, "~> ..."}` requirement in their `mix.exs`.
 
 ## Releasing
 
-Releases come from `main@origin`, and each package is tagged `<package>-v<version>`. To
-cut one, bump the version, push it to `main`, wait for CI, then release:
+Each package is tagged `<package>-v<version>` and released from a pushed commit,
+`main@origin` by default. To cut one, bump the version, push it to `main`, wait for CI,
+then release:
 
 ```sh
 mise run release:bump markup_djot 0.2.0
@@ -235,13 +236,24 @@ mise run release:bump markup_djot 0.2.0
 mise run release markup_djot
 ```
 
-`release` checks that the working copy matches `main@origin`, that CI passed, that you're
-logged in to Hex, and that the version is new. Then it pushes the tag and publishes the
-package and its docs. For `markup_djot` and `markup_carve`, the tag starts the workflow
-that builds the precompiled NIFs; `release` waits for it, then downloads the checksums
-the Hex package needs. `--dry-run` runs the checks and builds the package without tagging
-or publishing.
+`--rev` releases from another pushed revision instead: a jj change id, commit id or
+bookmark.
+
+```sh
+mise run release:all --rev vptmyryz
+```
+
+`release` checks that the revision is on origin, that CI passed on it, that you're logged
+in to Hex, and that the version is new. Then it tags that commit, pushes the tag and
+publishes the package and its docs. It builds from an export of the commit, not your
+working copy, so local changes don't ship. For `markup_djot` and `markup_carve`, the tag
+starts the workflow that builds the precompiled NIFs; `release` waits for it, then
+downloads the checksums the Hex package needs. If a release stops after tagging, running
+it again on the same revision picks up where it left off. `--dry-run` runs the checks and
+builds the package without tagging or publishing.
 
 Bumping `markup` past the add-ons' `markup` requirement widens it for you, so release
 `markup` first. `mise run release:all` releases every package whose version isn't on Hex
-yet, in that order.
+yet, all from the same revision: `markup` first, then the add-ons in parallel, each
+release's output printed whole when it finishes. Parallel releases can't answer Hex's
+confirmation prompts, so pass `--yes`, or `--serial` to release one at a time.

@@ -26,7 +26,7 @@ if test $pkg = markup
     set minor (string join . $minor).0
 
     for addon in $PACKAGES[2..]
-        set -l req (markup_requirement $addon)
+        set -l req (markup_requirement <$addon/mix.exs)
 
         if not version_matches $new_version $req
             replace_in_file $addon/mix.exs 'do: \{:markup, "[^"]*"\}' "do: {:markup, \"~> $minor\"}"

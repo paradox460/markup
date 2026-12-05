@@ -26,10 +26,11 @@ function step
     printf '\n==> %s\n' "$argv"
 end
 
-# Runs a command in a directory under the project root and returns its status. fish's
-# `begin ... end` isn't a subshell, so a bare `cd` there would stick.
+# Runs a command in `dir` (absolute, or relative to the project root) and returns its
+# status. fish's `begin ... end` isn't a subshell, so a bare `cd` there would stick.
 function in_dir -a dir
-    pushd $MISE_PROJECT_ROOT/$dir; or return 1
+    string match -q '/*' -- $dir; or set dir $MISE_PROJECT_ROOT/$dir
+    pushd $dir; or return 1
     $argv[2..]
     set -l result $status
     popd
@@ -80,9 +81,25 @@ function read_version
     cat | string match -rg '^  @version "(.*)"' | head -n1
 end
 
-# The `{:markup, "..."}` requirement a package publishes with (its MARKUP_HEX branch).
+# The `{:markup, "..."}` requirement a package publishes with (its MARKUP_HEX branch),
+# read from stdin.
 function markup_requirement
-    string match -rg 'do: \{:markup, "([^"]*)"\}' <$argv[1]/mix.exs
+    cat | string match -rg 'do: \{:markup, "([^"]*)"\}'
+end
+
+# The commit id of a jj revision: a change id, commit id, bookmark or any revset naming
+# exactly one commit. Prints jj's error and fails otherwise.
+function resolve_revision -a revision
+    jj log -r "exactly($revision, 1)" --no-graph -T commit_id
+end
+
+# Writes the tree of a commit to a new temp directory and prints its path. Releases build
+# and publish from this export, never the working copy, so what ships is exactly that
+# commit.
+function export_revision -a commit
+    set -l root (mktemp -d)
+    git -C $MISE_PROJECT_ROOT archive $commit | tar -x -C $root; or return 1
+    echo $root
 end
 
 function version_valid
