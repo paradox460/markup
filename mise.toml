@@ -43,3 +43,23 @@ run = "hk check"
 [tasks.fix]
 description = "Apply formatting and lint fixes to changed files (pass --all for everything)"
 run = "hk fix"
+
+[tasks.test]
+description = "Run mix test in the packages changed since main, as CI picks them (pass --all for every package)"
+usage = 'flag "--all" help="Test every package"'
+# `affected` diffs git commits; `jj log` snapshots the working copy first, so @ is current.
+run = '''
+set -eu
+if [ "${usage_all:-false}" = true ]; then
+  packages="core markup_markdown markup_djot markup_carve"
+else
+  packages=$(.github/scripts/affected \
+    "$(jj log --no-graph -r 'trunk()' -T commit_id)" \
+    "$(jj log --no-graph -r @ -T commit_id)")
+fi
+[ -n "$packages" ] || { echo "No package changes since main."; exit 0; }
+for pkg in $packages; do
+  echo "==> $pkg"
+  (cd "$pkg" && mix test --warnings-as-errors)
+done
+'''
