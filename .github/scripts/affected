@@ -1,0 +1,45 @@
+#!/bin/sh
+# Prints the package CI jobs (core, markup_markdown, markup_djot, markup_carve) that the
+# changes from commit $1 to commit $2 (since their merge base) affect, one per line. CI
+# runs only these, and `mise run release:check` uses this to decide whether an earlier
+# run still covers a package.
+#
+# Every add-on depends on core, so a core change affects them all. Anything outside the
+# package directories that isn't listed as irrelevant below (mise.toml, the CI workflow,
+# ...) also affects them all, and so does a base that isn't a known commit (a manual run,
+# a new branch, a force push).
+set -eu
+set -f
+
+all="core markup_markdown markup_djot markup_carve"
+affected=""
+if ! git cat-file -e "${1:-0000000}^{commit}" 2>/dev/null; then
+    printf '%s\n' $all
+    exit 0
+fi
+files=$(git diff --name-only "$1...$2")
+
+IFS='
+'
+for file in $files; do
+    case $file in
+    core/*)
+        affected=$all
+        break
+        ;;
+    markup_markdown/* | markup_djot/* | markup_carve/*)
+        affected="$affected ${file%%/*}"
+        ;;
+    README.md | LICENSE | .gitignore | .agents/* | mise-tasks/* | .github/release.pkl | \
+        .github/workflows/release_*.yml | .github/dependabot.yml) ;;
+    *)
+        affected=$all
+        break
+        ;;
+    esac
+done
+
+IFS=' '
+for pkg in $affected; do
+    echo "$pkg"
+done | sort -u

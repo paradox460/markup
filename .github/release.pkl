@@ -99,6 +99,7 @@ function forPackage(pkg: String): Workflow = let (crate = "\(pkg)_nif") new Work
           `if` = "startsWith(github.ref, 'refs/tags/')"
           with {
             files = "${{ steps.build-crate.outputs.file-path }}"
+            make_latest = "false"
           }
         }
       }

@@ -87,6 +87,19 @@ function markup_requirement
     cat | string match -rg 'do: \{:markup, "([^"]*)"\}'
 end
 
+# The body of the `## [<version>]` section of a CHANGELOG.md read from stdin, without its
+# heading, the link definitions at the end of the file, or surrounding blank lines.
+# Prints nothing when there's no such section.
+function changelog_section -a pkg_version
+    cat | awk -v heading="## [$pkg_version]" '
+        index($0, heading) == 1 { found = 1; next }
+        !found { next }
+        /^## / || /^\[[^]]*\]: / { exit }
+        /^[[:space:]]*$/ { if (printed) blank++; next }
+        { while (blank > 0) { print ""; blank-- } print; printed = 1 }
+    '
+end
+
 # The commit id of a jj revision: a change id, commit id, bookmark or any revset naming
 # exactly one commit. Prints jj's error and fails otherwise.
 function resolve_revision -a revision

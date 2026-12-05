@@ -28,9 +28,12 @@ concurrency {
 }
 
 /// One test job per package. `nif` is the crate directory under `<dir>/native`, or null
-/// for pure-Elixir packages.
+/// for pure-Elixir packages. It runs only when the `changes` job lists `dir`.
+/// `mise run release:check` finds the job by its name, `Test <package>`.
 local function packageJob(title: String, dir: String, nif: String?): Workflow.Job = new Workflow.Job {
   name = title
+  needs = "changes"
+  `if` = "contains(fromJSON(needs.changes.outputs.packages), '\(dir)')"
   `runs-on` = "ubuntu-24.04"
   env {
     ["MIX_ENV"] = "test"
@@ -89,6 +92,33 @@ local function packageJob(title: String, dir: String, nif: String?): Workflow.Jo
 }
 
 jobs {
+  ["changes"] {
+    name = "Find affected packages"
+    `runs-on` = "ubuntu-24.04"
+    outputs {
+      ["packages"] = "${{ steps.affected.outputs.packages }}"
+    }
+    steps {
+      (catalog.`actions/checkout@v7`) {
+        with {
+          `fetch-depth` = 0
+        }
+      }
+      new {
+        id = "affected"
+        // Pull requests and merge queues compare against their base; pushes against the
+        // previous head. A manual run has no base, so everything runs.
+        env {
+          ["BASE"] = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
+        }
+        // The assignment fails the step if the script fails; inside `echo` it wouldn't.
+        run = """
+          packages=$(.github/scripts/affected "$BASE" "$GITHUB_SHA")
+          echo "packages=$(printf '%s' "$packages" | jq -Rsc 'split("\\n") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+          """
+      }
+    }
+  }
   ["core"] = packageJob("Test markup", "core", null)
   ["markup_markdown"] = packageJob("Test markup_markdown", "markup_markdown", null)
   ["markup_djot"] = packageJob("Test markup_djot", "markup_djot", "markup_djot_nif")

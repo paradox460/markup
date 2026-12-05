@@ -51,6 +51,14 @@ else
     echo "$pkg_version is unreleased"
 end
 
+step Changelog
+set -l notes (jj file show -r $sha $dir/CHANGELOG.md 2>/dev/null | changelog_section $pkg_version | string collect)
+if test -z "$notes"
+    fail_or_warn "$dir/CHANGELOG.md at $short has no ## [$pkg_version] section; write one (see .agents/skills/changelog/SKILL.md)"
+else
+    echo "$dir/CHANGELOG.md has a $pkg_version section"
+end
+
 if test $pkg != markup
     set -l req (jj file show -r $sha $dir/mix.exs | markup_requirement)
     set -l core (jj file show -r $sha core/mix.exs | read_version)
@@ -65,14 +73,31 @@ if test $pkg != markup
 end
 
 step CI
-set -l ci "$(gh run list --workflow ci.yml --commit $sha --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
-switch $ci
-    case "completed success"
-        echo "passed on $short"
-    case ""
-        fail_or_warn "no CI run found for $short"
-    case '*'
-        fail_or_warn "CI on $short is $ci"
+# CI skips the jobs of packages a push doesn't affect (.github/scripts/affected), so the
+# package's job may have last run on an ancestor. The newest one that ran it counts, as
+# long as nothing since then affects the package.
+set -l tested
+set -l result
+for rev in (jj log -r "::$sha & ::remote_bookmarks(remote=origin)" -n 100 --no-graph -T 'commit_id ++ "\n"')
+    set -l run (gh run list --workflow ci.yml --commit $rev --json databaseId --jq '.[0].databaseId // empty')
+    test -n "$run"; or continue
+    set result "$(gh run view $run --json jobs --jq ".jobs[] | select(.name == \"Test $pkg\") | \"\(.status) \(.conclusion)\"")"
+    if test -n "$result"; and test "$result" != "completed skipped"
+        set tested $rev
+        break
+    end
+end
+set -l tested_short (string sub -l 12 -- $tested)
+if test -z "$tested"
+    fail_or_warn "no CI run tested $pkg at $short or its recent ancestors"
+else if test "$result" != "completed success"
+    fail_or_warn "CI for $pkg on $tested_short is $result"
+else if test $tested = $sha
+    echo "passed on $short"
+else if contains -- $dir (.github/scripts/affected $tested $sha)
+    fail_or_warn "$pkg last passed CI on $tested_short, and changes since then affect it; wait for CI on $short"
+else
+    echo "passed on $tested_short; nothing since then affects $pkg"
 end
 
 step "Hex account"

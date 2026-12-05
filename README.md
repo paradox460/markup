@@ -243,14 +243,18 @@ bookmark.
 mise run release:all --rev vptmyryz
 ```
 
-`release` checks that the revision is on origin, that CI passed on it, that you're logged
-in to Hex, and that the version is new. Then it tags that commit, pushes the tag and
-publishes the package and its docs. It builds from an export of the commit, not your
-working copy, so local changes don't ship. For `markup_djot` and `markup_carve`, the tag
-starts the workflow that builds the precompiled NIFs; `release` waits for it, then
-downloads the checksums the Hex package needs. If a release stops after tagging, running
-it again on the same revision picks up where it left off. `--dry-run` runs the checks and
-builds the package without tagging or publishing.
+`release` checks that the revision is on origin, that the package's CI job passed, that
+its `CHANGELOG.md` has a section for the version, that you're logged in to Hex, and that
+the version is new. CI only runs the jobs of packages a change affects
+(`.github/scripts/affected`; a `core/` change runs them all), so the job that counts may
+be on an earlier commit, as long as nothing since then affects the package. Then it tags
+that commit, pushes the tag, creates its GitHub release with the changelog section as
+notes, and publishes the package and its docs to Hex. It builds from an export of the
+commit, not your working copy, so local changes don't ship. For `markup_djot` and
+`markup_carve`, the tag starts the workflow that builds the precompiled NIFs; `release`
+waits for it, then downloads the checksums the Hex package needs. If a release stops
+after tagging, running it again on the same revision picks up where it left off.
+`--dry-run` runs the checks and builds the package without tagging or publishing.
 
 Bumping `markup` past the add-ons' `markup` requirement widens it for you, so release
 `markup` first. `mise run release:all` releases every package whose version isn't on Hex

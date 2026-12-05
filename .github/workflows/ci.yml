@@ -15,8 +15,26 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  changes:
+    name: Find affected packages
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.affected.outputs.packages }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - id: affected
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      run: |-
+        packages=$(.github/scripts/affected "$BASE" "$GITHUB_SHA")
+        echo "packages=$(printf '%s' "$packages" | jq -Rsc 'split("\n") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
   core:
     name: Test markup
+    if: contains(fromJSON(needs.changes.outputs.packages), 'core')
+    needs: changes
     runs-on: ubuntu-24.04
     env:
       MIX_ENV: test
@@ -45,6 +63,8 @@ jobs:
         working-directory: core
   markup_markdown:
     name: Test markup_markdown
+    if: contains(fromJSON(needs.changes.outputs.packages), 'markup_markdown')
+    needs: changes
     runs-on: ubuntu-24.04
     env:
       MIX_ENV: test
@@ -73,6 +93,8 @@ jobs:
         working-directory: markup_markdown
   markup_djot:
     name: Test markup_djot
+    if: contains(fromJSON(needs.changes.outputs.packages), 'markup_djot')
+    needs: changes
     runs-on: ubuntu-24.04
     env:
       MIX_ENV: test
@@ -106,6 +128,8 @@ jobs:
         working-directory: markup_djot
   markup_carve:
     name: Test markup_carve
+    if: contains(fromJSON(needs.changes.outputs.packages), 'markup_carve')
+    needs: changes
     runs-on: ubuntu-24.04
     env:
       MIX_ENV: test

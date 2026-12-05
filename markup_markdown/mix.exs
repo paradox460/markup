@@ -28,8 +28,11 @@ defmodule Markup.Markdown.MixProject do
     [
       maintainers: ["Jeff Sandberg"],
       licenses: ["MIT"],
-      links: %{GitHub: @source_url},
-      files: ~w[lib mix.exs README.md LICENSE]
+      links: %{
+        GitHub: @source_url,
+        Changelog: "#{@source_url}/blob/markup_markdown-v#{@version}/markup_markdown/CHANGELOG.md"
+      },
+      files: ~w[lib mix.exs README.md CHANGELOG.md LICENSE]
     ]
   end
 
@@ -54,7 +57,7 @@ defmodule Markup.Markdown.MixProject do
   defp docs do
     [
       main: "readme",
-      extras: ["README.md"],
+      extras: ["README.md", "CHANGELOG.md"],
       source_ref: "markup_markdown-v#{@version}",
       source_url: @source_url,
       source_url_pattern:

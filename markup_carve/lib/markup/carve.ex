@@ -191,6 +191,15 @@ defmodule Markup.Carve do
     do: Renderer.render_source(source, doc, format, ctx)
 
   @impl true
+  @doc """
+  The default `:sanitize` options: MDEx's allowlists, extended so the markup carve-rs
+  generates survives sanitizing: sections, footnotes, task lists, alignment, figures,
+  admonitions, and the `#id` and `.class` of block attribute lines:
+
+  ```elixir
+  #{inspect(Options.default_sanitize_options(), pretty: true, limit: :infinity, printable_limit: :infinity)}
+  ```
+  """
   def default_sanitize_options, do: Options.default_sanitize_options()
 
   @impl true

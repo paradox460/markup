@@ -28,6 +28,7 @@ defmodule Markup.Carve.MixProject do
       licenses: ["MIT"],
       links: %{
         GitHub: @source_url,
+        Changelog: "#{@source_url}/blob/markup_carve-v#{@version}/markup_carve/CHANGELOG.md",
         Carve: "https://markup-carve.github.io/carve/"
       },
       files: ~w[
@@ -38,6 +39,7 @@ defmodule Markup.Carve.MixProject do
         checksum-*.exs
         mix.exs
         README.md
+        CHANGELOG.md
         LICENSE
       ]
     ]
@@ -71,7 +73,7 @@ defmodule Markup.Carve.MixProject do
   defp docs do
     [
       main: "readme",
-      extras: ["README.md"],
+      extras: ["README.md", "CHANGELOG.md"],
       source_ref: "markup_carve-v#{@version}",
       source_url: @source_url,
       source_url_pattern:

@@ -78,6 +78,28 @@ if test -n "$native"
     end
 end
 
+# Core is always the repo's Latest release; the add-ons never are.
+set -l latest --latest=false
+test $pkg = markup; and set latest --latest
+
+step "GitHub release $tag"
+set -l notes $src/release-notes.md
+# check only lets a missing CHANGELOG.md through on a dry run.
+if test -f $pkg_src/CHANGELOG.md
+    changelog_section $pkg_version <$pkg_src/CHANGELOG.md >$notes
+else
+    echo -n >$notes
+end
+if test $dry_run = true
+    echo "dry run: would create or update the GitHub release $tag ($latest) with these notes:"
+    cat $notes
+else if gh release view $tag >/dev/null 2>&1
+    gh release edit $tag --notes-file $notes $latest; or die "updating the GitHub release $tag failed"
+else
+    gh release create $tag --verify-tag --title $tag --notes-file $notes $latest
+    or die "creating the GitHub release $tag failed"
+end
+
 step "Publishing $pkg $pkg_version from $short"
 if test $dry_run = true
     echo "dry run: would publish the package (MARKUP_HEX=1) and docs to Hex"

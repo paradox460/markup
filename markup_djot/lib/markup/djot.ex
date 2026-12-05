@@ -126,6 +126,14 @@ defmodule Markup.Djot do
   def heex_prepare(doc), do: doc
 
   @impl true
+  @doc """
+  The default `:sanitize` options: MDEx's allowlists, extended so djot's own sections,
+  footnotes, task lists and alignment survive sanitizing:
+
+  ```elixir
+  #{inspect(Markup.Djot.Options.default_sanitize_options(), pretty: true, limit: :infinity, printable_limit: :infinity)}
+  ```
+  """
   def default_sanitize_options, do: Markup.Djot.Options.default_sanitize_options()
 
   @impl true
