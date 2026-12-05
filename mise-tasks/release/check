@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+#MISE description="Check that a package is ready to release from main@origin"
+#USAGE arg "<package>" help="Package to check" {
+#USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
+#USAGE }
+#USAGE flag "--dry-run" help="Report blocking problems as warnings"
+
+# shellcheck source=mise-tasks/release/_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+pkg="${usage_package:?}"
+dry_run="${usage_dry_run:-false}"
+dir="$(pkg_dir "$pkg")"
+
+step "Fetching origin"
+jj git fetch --quiet
+
+# Releases are cut from what's on GitHub, and Hex gets the local files, so the two must match.
+sha="$(jj log -r main@origin --no-graph -T commit_id)"
+version="$(jj file show -r main@origin "$dir/mix.exs" | read_version)"
+tag="$pkg-v$version"
+echo "$pkg $version at main@origin (${sha:0:12}), tag $tag"
+
+step "Working copy"
+if [ -n "$(jj diff --from main@origin --to @ --name-only)" ]; then
+  jj diff --from main@origin --to @ --summary
+  fail_or_warn "the working copy differs from main@origin; push or set aside these changes"
+else
+  echo "matches main@origin"
+fi
+
+step "Version"
+if on_hex "$pkg" "$version"; then
+  die "$pkg $version is already on Hex; bump it with: mise run release:bump $pkg <version>"
+fi
+if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+  die "tag $tag already exists on origin"
+fi
+echo "$version is unreleased"
+
+if [ "$pkg" != markup ]; then
+  req="$(markup_requirement "$dir")"
+  core="$(jj file show -r main@origin core/mix.exs | read_version)"
+
+  version_matches "$core" "$req" ||
+    die "$pkg requires markup $req, but core is $core; run: mise run release:bump markup $core"
+
+  on_hex markup "$core" ||
+    fail_or_warn "markup $core isn't on Hex yet; release it first with: mise run release markup"
+
+  echo "markup requirement $req matches core $core"
+fi
+
+step "CI"
+ci="$(gh run list --workflow ci.yml --commit "$sha" --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
+case "$ci" in
+"completed success") echo "passed on ${sha:0:12}" ;;
+"") fail_or_warn "no CI run found for ${sha:0:12}" ;;
+*) fail_or_warn "CI on ${sha:0:12} is $ci" ;;
+esac
+
+step "Hex account"
+# `mix hex.user whoami` exits 0 even when the token is missing or expired.
+user="$(cd core && mix hex.user whoami </dev/null 2>&1 | tail -n1)"
+if [[ "$user" == *auth_error* || "$user" == *"No authenticated user"* || -z "$user" ]]; then
+  fail_or_warn "not logged in to Hex; run: mix hex.user auth"
+else
+  echo "logged in as $user"
+fi
+
+step "Hex package"
+if [ -n "$(pkg_native "$pkg")" ] && ! compgen -G "$dir/checksum-*.exs" >/dev/null; then
+  echo "skipped: the NIF checksums are downloaded after the release workflow builds them"
+else
+  out="$(mktemp -d)"
+  trap 'rm -rf "$out"' EXIT
+  build="$(cd "$dir" && MARKUP_HEX=1 mix hex.build -o "$out/$pkg.tar" 2>&1)" || {
+    echo "$build"
+    die "mix hex.build failed"
+  }
+
+  if grep -q "Dependencies excluded" <<<"$build"; then
+    grep -A1 "Dependencies excluded" <<<"$build"
+    die "the package would publish without some of its dependencies"
+  fi
+  echo "builds"
+fi

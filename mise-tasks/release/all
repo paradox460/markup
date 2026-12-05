@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#MISE description="Release every package whose version isn't on Hex yet, in dependency order"
+#USAGE flag "--dry-run" help="Run the checks and build each package, without tagging or publishing"
+#USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
+
+# shellcheck source=mise-tasks/release/_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+flags=()
+[ "${usage_dry_run:-false}" = "true" ] && flags+=(--dry-run)
+[ "${usage_yes:-false}" = "true" ] && flags+=(--yes)
+
+for pkg in "${PACKAGES[@]}"; do
+  version="$(read_version <"$(pkg_dir "$pkg")/mix.exs")"
+
+  if on_hex "$pkg" "$version"; then
+    echo "$pkg $version is already on Hex, skipping"
+  else
+    mise run release "$pkg" "${flags[@]}"
+  fi
+done

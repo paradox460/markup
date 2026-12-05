@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+#MISE description="Tag, build the NIFs for, and publish a package to Hex"
+#USAGE arg "<package>" help="Package to release" {
+#USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
+#USAGE }
+#USAGE flag "--dry-run" help="Run the checks and build the package, without tagging or publishing"
+#USAGE flag "-y --yes" help="Publish without Hex's confirmation prompts"
+
+# shellcheck source=mise-tasks/release/_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+pkg="${usage_package:?}"
+dry_run="${usage_dry_run:-false}"
+dir="$(pkg_dir "$pkg")"
+native="$(pkg_native "$pkg")"
+yes=()
+[ "${usage_yes:-false}" = "true" ] && yes=(--yes)
+
+if [ "$dry_run" = "true" ]; then
+  mise run release:check "$pkg" --dry-run
+else
+  mise run release:check "$pkg"
+fi
+
+version="$(jj file show -r main@origin "$dir/mix.exs" | read_version)"
+tag="$pkg-v$version"
+
+step "Tagging $tag"
+if [ "$dry_run" = "true" ]; then
+  echo "dry run: would tag main@origin as $tag and push it"
+else
+  jj tag set "$tag" -r main@origin
+  jj git push --tag "$tag"
+fi
+
+if [ -n "$native" ]; then
+  workflow="$(pkg_workflow "$pkg")"
+
+  step "Building NIFs ($workflow)"
+  if [ "$dry_run" = "true" ]; then
+    echo "dry run: would wait for $workflow on $tag"
+  else
+    run=""
+    for _ in $(seq 30); do
+      run="$(gh run list --workflow "$workflow" --branch "$tag" --json databaseId --jq '.[0].databaseId // empty')"
+      [ -n "$run" ] && break
+      sleep 10
+    done
+    [ -n "$run" ] || die "no $workflow run started for $tag"
+
+    gh run watch "$run" --exit-status
+  fi
+
+  step "Downloading NIF checksums"
+  if [ "$dry_run" = "true" ] && ! gh release view "$tag" >/dev/null 2>&1; then
+    echo "dry run: would run mix rustler_precompiled.download $native --all"
+  else
+    (cd "$dir" && mix rustler_precompiled.download "$native" --all --print)
+  fi
+fi
+
+step "Publishing $pkg $version"
+if [ "$dry_run" = "true" ]; then
+  echo "dry run: would publish the package (MARKUP_HEX=1) and docs to Hex"
+else
+  # MARKUP_HEX=1 swaps the add-ons' `../core` path dependency for `markup` from Hex.
+  # The docs build compiles against the path dependency, so it runs without it.
+  (cd "$dir" && MARKUP_HEX=1 mix hex.publish package "${yes[@]}")
+  (cd "$dir" && mix hex.publish docs "${yes[@]}")
+
+  echo
+  echo "Released https://hex.pm/packages/$pkg/$version"
+fi

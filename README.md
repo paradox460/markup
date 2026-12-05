@@ -221,6 +221,27 @@ def application, do: [env: [markup_languages: [MyLang]]]
 | `markup_djot/` | `markup_djot` |
 | `markup_carve/` | `markup_carve` |
 
-Add-on packages depend on `../core` by path. Set `MARKUP_HEX=1` when publishing and they'll
-depend on `{:markup, "~> 0.1.0"}` instead. NIF releases are tagged
-`markup_djot-v<version>` and `markup_carve-v<version>`.
+Add-on packages depend on `../core` by path. When they're published, `MARKUP_HEX=1` swaps
+that for the `{:markup, "~> ..."}` requirement in their `mix.exs`.
+
+## Releasing
+
+Releases come from `main@origin`, and each package is tagged `<package>-v<version>`. To
+cut one, bump the version, push it to `main`, wait for CI, then release:
+
+```sh
+mise run release:bump markup_djot 0.2.0
+# commit and push to main
+mise run release markup_djot
+```
+
+`release` checks that the working copy matches `main@origin`, that CI passed, that you're
+logged in to Hex, and that the version is new. Then it pushes the tag and publishes the
+package and its docs. For `markup_djot` and `markup_carve`, the tag starts the workflow
+that builds the precompiled NIFs; `release` waits for it, then downloads the checksums
+the Hex package needs. `--dry-run` runs the checks and builds the package without tagging
+or publishing.
+
+Bumping `markup` past the add-ons' `markup` requirement widens it for you, so release
+`markup` first. `mise run release:all` releases every package whose version isn't on Hex
+yet, in that order.

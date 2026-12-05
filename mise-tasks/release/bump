@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+#MISE description="Set a package's version, and keep the add-ons' markup requirement in step"
+#USAGE arg "<package>" help="Package to bump" {
+#USAGE   choices "markup" "markup_markdown" "markup_djot" "markup_carve"
+#USAGE }
+#USAGE arg "<version>" help="New version, e.g. 0.2.0"
+
+# shellcheck source=mise-tasks/release/_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+pkg="${usage_package:?}"
+version="${usage_version:?}"
+dir="$(pkg_dir "$pkg")"
+
+version_valid "$version" || die "$version isn't a valid version"
+
+old="$(read_version <"$dir/mix.exs")"
+perl -pi -e 's/^  \@version "[^"]*"/  \@version "'"$version"'"/' "$dir/mix.exs"
+echo "$pkg: $old -> $version"
+
+# The add-ons publish against `markup` from Hex. If the new core version falls outside
+# their requirement, widen it to the new minor so they can be released against it.
+if [ "$pkg" = markup ]; then
+  minor="$(echo "$version" | cut -d. -f1-2).0"
+
+  for addon in "${PACKAGES[@]:1}"; do
+    req="$(markup_requirement "$addon")"
+
+    if ! version_matches "$version" "$req"; then
+      perl -pi -e 's/do: \{:markup, "[^"]*"\}/do: {:markup, "~> '"$minor"'"}/' "$addon/mix.exs"
+      echo "$addon: markup requirement $req -> ~> $minor (release $addon after markup)"
+    fi
+  done
+fi
+
+echo
+echo "Commit and push the bump to main, then run: mise run release $pkg"
