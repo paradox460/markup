@@ -6,9 +6,14 @@ elixir = "1.20.5-otp-29"
 erlang = "29.1.2"
 rust = { version = "1.100", components = ["clippy", "rustfmt"] }
 pkl = "0.33"
+hk = "2.15.0"
 
 [settings]
 lockfile = true
+
+[env]
+# Mix compiles deps in this many OS processes when > 1 (`mix help deps.compile`).
+MIX_OS_DEPS_COMPILE_PARTITION_COUNT = "{{ (num_cpus() | int / 2) | int }}"
 
 [bootstrap.packages]
 fish = "latest"
@@ -19,13 +24,22 @@ run = "pkl eval --project-dir .github -m .github .github/index.pkl"
 
 [tasks.check-workflows]
 description = "Fail if the generated GitHub files are out of date with the Pkl sources"
-depends = ["update-workflows"]
-# `git status` also catches newly generated files that `git diff` would miss.
+# Generates into a temp dir and compares, so it never writes and ignores VCS state.
+# `diff -r` also reports generated files that are missing or extra in .github/workflows.
 run = '''
-if [ -n "$(git status --porcelain -- .github)" ]; then
-  git status --short -- .github
-  git diff -- .github
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+pkl eval --project-dir .github -m "$t" .github/index.pkl >/dev/null
+if ! diff -r "$t/workflows" .github/workflows || ! diff "$t/dependabot.yml" .github/dependabot.yml; then
   echo "Generated GitHub files are stale; run 'mise run update-workflows' and commit the result." >&2
   exit 1
 fi
 '''
+
+[tasks.lint]
+description = "Check formatting and lints for changed files (pass --all for everything)"
+run = "hk check"
+
+[tasks.fix]
+description = "Apply formatting and lint fixes to changed files (pass --all for everything)"
+run = "hk fix"

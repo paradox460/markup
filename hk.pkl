@@ -1,0 +1,45 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+min_hk_version = "2.15.0"
+
+steps {
+  // One job per package (the dir holding mix.exs), run inside it so that package's
+  // .formatter.exs (Quokka) applies. Only changed .ex/.exs files are passed.
+  ["mix_format"] = (Builtins.mix_fmt) {
+    workspace_indicator = "mix.exs"
+    dir = "{{workspace}}"
+    // The root .formatter.exs belongs to no package.
+    exclude = List(".formatter.exs")
+    // Quokka is a dev-only dependency.
+    env { ["MIX_ENV"] = "dev" }
+    check = new CommandSpec {
+      command = new Command { argv = List("mix", "format", "--check-formatted", "{{workspace_files}}") }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command { argv = List("mix", "format", "{{workspace_files}}") }
+      effect = "write"
+    }
+  }
+  // Builtin: glob **/*.rs + rustfmt.toml, one job per Cargo.toml crate.
+  ["cargo_fmt"] = Builtins.cargo_fmt
+  // One job per crate. Also runs when the crate's Cargo.toml/Cargo.lock change. The check
+  // only writes target/, so it is marked "read" and can run alongside cargo_fmt's check.
+  ["cargo_clippy"] = (Builtins.cargo_clippy) {
+    glob = List("**/*.rs", "**/Cargo.toml", "**/Cargo.lock")
+    check = new CommandSpec {
+      command = "cargo clippy --manifest-path {{workspace_indicator}} --quiet -- -D warnings"
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = "cargo clippy --manifest-path {{workspace_indicator}} --fix --allow-dirty --allow-staged --quiet -- -D warnings"
+      effect = "write"
+    }
+  }
+  ["workflows"] {
+    glob = List(".github/**/*.pkl", ".github/PklProject", ".github/PklProject.deps.json", ".github/workflows/*.yml", ".github/dependabot.yml")
+    check = "mise run check-workflows"
+    fix = "mise run update-workflows"
+  }
+}
