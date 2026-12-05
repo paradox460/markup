@@ -50,7 +50,7 @@ defmodule Markup.Stream do
         {[{i, run(st.base, i, [])} | out], Map.put(emitted, i, :removed)}
       end)
 
-    {Enum.reverse(changed) ++ Enum.reverse(removed),
+    {Enum.reverse(changed, Enum.reverse(removed)),
      %{st | buffer: buffer, pending: pending, emitted: emitted}}
   end
 

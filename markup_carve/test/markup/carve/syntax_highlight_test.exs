@@ -113,7 +113,7 @@ defmodule Markup.Carve.SyntaxHighlightTest do
 
     test "highlight_lines decorator" do
       src =
-        "{highlight_lines=\"1\" highlight_lines_style=\"background: red\"}\n```elixir\nx = 1\ny = 2\n```\n"
+        ~s({highlight_lines="1" highlight_lines_style="background: red"}\n```elixir\nx = 1\ny = 2\n```\n)
 
       html = Markup.to_html!(src, language: :carve, syntax_highlight: [engine: :lumis])
       assert html =~ ~r/<span class="l-line" style="[^"]*background: red" data-line="1">/

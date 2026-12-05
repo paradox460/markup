@@ -1,6 +1,7 @@
 defmodule Markup.MarkdownTest do
   use ExUnit.Case, async: true
   use Markup
+
   import Phoenix.Component
 
   alias Markup.Document

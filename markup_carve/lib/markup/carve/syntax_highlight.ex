@@ -3,10 +3,10 @@ defmodule Markup.Carve.SyntaxHighlight do
   # Strips code block decorators and replaces highlighted code blocks with
   # `Markup.Carve.Raw` nodes before rendering. Ported from Djot.Highlight.
 
-  @compile {:no_warn_undefined, [Lumis]}
-
   alias Markup.Carve.{Attributes, Error}
   alias Markup.Document
+
+  @compile {:no_warn_undefined, [Lumis]}
 
   @decorators ~w(theme pre_class highlight_lines highlight_lines_style highlight_lines_class include_highlights)
 
@@ -183,7 +183,10 @@ defmodule Markup.Carve.SyntaxHighlight do
   end
 
   defp lumis_lines(name, attrs, default) do
-    case attrs |> Attributes.get("highlight_lines") |> parse_lines() do
+    attrs
+    |> Attributes.get("highlight_lines")
+    |> parse_lines()
+    |> case do
       [] ->
         default
 
@@ -222,7 +225,10 @@ defmodule Markup.Carve.SyntaxHighlight do
   end
 
   defp join_classes(parts) do
-    case parts |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" ") do
+    parts
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" ")
+    |> case do
       "" -> nil
       classes -> classes
     end
@@ -236,7 +242,11 @@ defmodule Markup.Carve.SyntaxHighlight do
     spec
     |> String.split(",")
     |> Enum.flat_map(fn token ->
-      case token |> String.trim() |> String.split("-") |> Enum.map(&String.trim/1) do
+      token
+      |> String.trim()
+      |> String.split("-")
+      |> Enum.map(&String.trim/1)
+      |> case do
         [n] -> range(n, n)
         [n, m] -> range(n, m)
         _ -> []

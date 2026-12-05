@@ -76,7 +76,7 @@ defmodule Markup.Djot.HighlightTest do
 
     test "highlight_lines decorator" do
       src =
-        "{highlight_lines=\"1\" highlight_lines_style=\"background: red\"}\n``` elixir\nx = 1\ny = 2\n```\n"
+        ~s({highlight_lines="1" highlight_lines_style="background: red"}\n``` elixir\nx = 1\ny = 2\n```\n)
 
       html = Markup.to_html!(src, syntax_highlight: [engine: :lumis], language: :djot)
       assert html =~ ~r/<span class="l-line" style="[^"]*background: red" data-line="1">/

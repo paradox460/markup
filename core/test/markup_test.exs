@@ -137,6 +137,7 @@ defmodule MarkupTest do
       assert_raise ArgumentError, ~r/unknown node kind :bold/, fn ->
         defmodule BadKind do
           use Markup.Node, kind: :bold
+
           defstruct nodes: []
         end
       end

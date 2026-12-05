@@ -1,6 +1,7 @@
 defmodule Markup.Carve.HEExTest do
   use ExUnit.Case, async: true
   use Markup, language: :carve
+
   import Phoenix.Component
 
   alias Markup.Carve.HEEx.Preprocessor

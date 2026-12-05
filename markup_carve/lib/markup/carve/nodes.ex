@@ -215,6 +215,7 @@ end
 defmodule Markup.Carve.RubyPair do
   @moduledoc "One base/annotation pair of a `Markup.Carve.Ruby` node."
   use Markup.Node, children: [:base, :annotation]
+
   defstruct base: [], annotation: []
   @type t :: %__MODULE__{base: [struct()], annotation: [struct()]}
 end
@@ -229,6 +230,7 @@ defmodule Markup.Carve.Raw do
   `Markup.safe_html/2`). Non-HTML outputs write it as a raw `html` node.
   """
   use Markup.Node, children: [], kind: :raw
+
   defstruct literal: ""
   @type t :: %__MODULE__{literal: String.t()}
 end
@@ -241,8 +243,8 @@ for {type, module, fields, kind} <- table do
   defmodule module do
     @moduledoc "The Carve `#{type}` node.\n\nFields: " <>
                  Enum.map_join(fields, ", ", fn {f, _, _, _} -> "`#{inspect(f)}`" end) <> "."
-    @markup_children children
-    use Markup.Node, children: @markup_children, kind: kind
+    use Markup.Node, children: children, kind: kind
+
     defstruct Enum.map(fields, fn {field, _, default, _} -> {field, default} end)
     @type t :: %__MODULE__{}
   end

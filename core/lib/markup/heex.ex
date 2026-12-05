@@ -3,9 +3,9 @@ defmodule Markup.HEEx do
   # Compiles rendered HTML as a HEEx template. Compile helper adapted from MDEx
   # (MIT, https://github.com/leandrocp/mdex).
 
-  @compile {:no_warn_undefined, [Phoenix.LiveView.TagEngine, Phoenix.LiveView.HTMLEngine]}
-
   alias Markup.{Document, Languages}
+
+  @compile {:no_warn_undefined, [Phoenix.LiveView.TagEngine, Phoenix.LiveView.HTMLEngine]}
 
   def live_view_available?, do: Code.ensure_loaded?(Phoenix.LiveView.TagEngine)
 

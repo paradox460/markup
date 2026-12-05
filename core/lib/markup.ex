@@ -215,8 +215,10 @@ defmodule Markup do
   @doc false
   defmacro __using__(opts) do
     quote do
-      require Markup
       import Markup.Sigil
+
+      require Markup
+
       @markup_options unquote(opts)
     end
   end
@@ -248,7 +250,7 @@ defmodule Markup do
   end
 
   defp ensure_live_view! do
-    unless Markup.HEEx.live_view_available?() do
+    if !Markup.HEEx.live_view_available?() do
       raise ArgumentError, ~s(Markup.to_heex/2 requires {:phoenix_live_view, "~> 1.2"})
     end
   end

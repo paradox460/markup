@@ -39,10 +39,12 @@ defmodule Markup.MixProject do
   end
 
   defp deps do
+    # quokka:sort
     [
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:nimble_options, "~> 1.1"},
       {:phoenix_live_view, "~> 1.2", optional: true},
-      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false}
     ]
   end
 

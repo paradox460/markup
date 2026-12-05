@@ -1,12 +1,14 @@
 defmodule Markup.Plain.Paragraph do
   @moduledoc false
   use Markup.Node
+
   defstruct nodes: []
 end
 
 defmodule Markup.Plain.Text do
   @moduledoc false
   use Markup.Node, children: [], kind: :text
+
   defstruct literal: ""
 end
 
@@ -14,6 +16,7 @@ end
 defmodule Markup.Plain.Bold do
   @moduledoc false
   use Markup.Node, kind: :strong
+
   defstruct nodes: []
 end
 

@@ -1,6 +1,7 @@
 defmodule Markup.Djot.HEExTest do
   use ExUnit.Case, async: true
   use Markup, language: :djot
+
   import Phoenix.Component
 
   alias Markup.Djot.HEEx.Preprocessor

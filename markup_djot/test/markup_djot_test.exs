@@ -1,5 +1,6 @@
 defmodule Markup.DjotTest do
   use ExUnit.Case, async: true
+
   doctest Markup.Djot
   doctest Markup.Djot.Attributes
 

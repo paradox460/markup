@@ -124,8 +124,7 @@ defmodule Markup.Carve.Extensions do
 
   defp entry!(name) when is_atom(name), do: entry!({name, []})
 
-  defp entry!(other),
-    do: raise(ArgumentError, "invalid carve extension entry: #{inspect(other)}")
+  defp entry!(other), do: raise(ArgumentError, "invalid carve extension entry: #{inspect(other)}")
 
   defp name!(name) when name in @names, do: :ok
 

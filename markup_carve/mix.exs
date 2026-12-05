@@ -48,15 +48,17 @@ defmodule Markup.Carve.MixProject do
   end
 
   defp deps do
+    # quokka:sort
     [
       markup_dep(),
-      {:rustler, "~> 0.38", optional: not (@dev? or @force_build?)},
-      {:rustler_precompiled, "~> 0.10"},
-      {:nimble_options, "~> 1.1"},
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:lumis, "~> 0.10", optional: true},
       {:lumis_wasm_elixir, "~> 0.26", only: :test},
+      {:nimble_options, "~> 1.1"},
       {:phoenix_live_view, "~> 1.2", optional: true},
-      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false},
+      {:rustler, "~> 0.38", optional: not (@dev? or @force_build?)},
+      {:rustler_precompiled, "~> 0.10"}
     ]
   end
 

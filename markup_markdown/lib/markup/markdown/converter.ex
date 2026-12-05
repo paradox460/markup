@@ -47,8 +47,7 @@ defmodule Markup.Markdown.Converter do
       body = {:%{}, [], [{:|, [], [node, [{:__struct__, target} | updates]]}]}
 
       defp convert(unquote(pattern) = unquote(node), unquote(direction))
-           when map_size(unquote(node)) == unquote(length(source_keys)),
-           do: unquote(body)
+           when map_size(unquote(node)) == unquote(length(source_keys)), do: unquote(body)
     end
 
     defp convert(%unquote(source){} = node, unquote(direction)) do

@@ -103,8 +103,7 @@ defmodule Markup.Document.Access do
   def namespace(%Markup.Document{language: nil}), do: nil
   def namespace(%Markup.Document{language: language}), do: language.node_namespace()
 
-  def namespace(%module{}),
-    do: module |> Module.split() |> Enum.drop(-1) |> Module.concat()
+  def namespace(%module{}), do: module |> Module.split() |> Enum.drop(-1) |> Module.concat()
 
   @doc false
   def matcher(selector, _namespace) when is_function(selector, 1), do: selector
