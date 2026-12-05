@@ -57,8 +57,7 @@ defmodule Markup.Sanitize do
     add_tag_attribute_values: [
       type: {:map, :string, {:map, :string, {:list, :string}}},
       default: %{},
-      doc:
-        "Adds allowed tag-specific attribute values without replacing the existing ones."
+      doc: "Adds allowed tag-specific attribute values without replacing the existing ones."
     ],
     rm_tag_attribute_values: [
       type: {:map, :string, {:map, :string, {:list, :string}}},

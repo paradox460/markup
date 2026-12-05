@@ -116,7 +116,11 @@ defmodule Markup.Node do
   def __validate_kind__!(kind) when is_nil(kind) or kind in @kinds, do: kind
 
   def __validate_kind__!(kind),
-    do: raise(ArgumentError, "unknown node kind #{inspect(kind)}; expected one of #{inspect(@kinds)}")
+    do:
+      raise(
+        ArgumentError,
+        "unknown node kind #{inspect(kind)}; expected one of #{inspect(@kinds)}"
+      )
 
   @doc false
   # Child fields of a node module: `__markup_children__/0`, `[:nodes]` for a
