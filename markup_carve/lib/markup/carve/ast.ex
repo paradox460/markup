@@ -138,6 +138,18 @@ defmodule Markup.Carve.AST do
        when mod in [Markup.Carve.RawInline, Markup.Carve.RawBlock],
        do: placeholder(content, kind, state)
 
+  # A highlighted, captioned code block (see Markup.Carve.SyntaxHighlight): carve-rs
+  # writes the figure and caption around a placeholder, and `restore/2` swaps its
+  # `<pre>` for the highlighted HTML.
+  defp encode_node(
+         %Markup.Carve.CodeBlock{literal: %Markup.Carve.Raw{literal: html}} = block,
+         kind,
+         %{html?: true} = state
+       ) do
+    {token, state} = token(html, state)
+    encode_node(%{block | literal: token}, kind, state)
+  end
+
   defp encode_node(%module{} = node, _kind, state) do
     case Nodes.spec(module) do
       %{type: type, fields: fields} -> encode_fields(node, type, fields, state)
@@ -217,14 +229,18 @@ defmodule Markup.Carve.AST do
   defp slot_kind(_), do: :blocks
 
   defp placeholder(html, kind, state) do
-    token = @token_prefix <> state.nonce <> "x" <> Integer.to_string(state.next) <> "x"
-    state = %{state | next: state.next + 1, raws: Map.put(state.raws, token, html)}
+    {token, state} = token(html, state)
     text = %{"type" => "text", "value" => token}
 
     node =
       if kind == :inlines, do: text, else: %{"type" => "paragraph", "children" => [text]}
 
     {node, state}
+  end
+
+  defp token(html, state) do
+    token = @token_prefix <> state.nonce <> "x" <> Integer.to_string(state.next) <> "x"
+    {token, %{state | next: state.next + 1, raws: Map.put(state.raws, token, html)}}
   end
 
   @doc false
@@ -235,6 +251,13 @@ defmodule Markup.Carve.AST do
   def restore(html, raws) do
     prefix = raws |> Map.keys() |> hd() |> binary_part(0, 25)
     lookup = fn _, token, _ -> Map.fetch!(raws, token) end
+
+    html =
+      Regex.replace(
+        ~r/<pre(?:\s[^>]*)?><code(?:\s[^>]*)?>(#{prefix}x(\d+)x)\s*<\/code><\/pre>/,
+        html,
+        lookup
+      )
 
     html =
       Regex.replace(~r/<p(?:\s[^>]*)?>\s*(#{prefix}x(\d+)x)\s*<\/p>/, html, lookup)

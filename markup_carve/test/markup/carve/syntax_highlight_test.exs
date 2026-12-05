@@ -96,6 +96,32 @@ defmodule Markup.Carve.SyntaxHighlightTest do
       refute html =~ ~s(class="syntect)
       assert html =~ "mermaid"
     end
+
+    test "captioned code blocks keep their figure and caption" do
+      src = "{#c .k data-x=1 theme=Dracula}\n```elixir\nIO.puts(1)\n```\n^ A *good* caption.\n"
+      html = Markup.to_html!(src, language: :carve, syntax_highlight: [engine: :syntect])
+
+      assert html =~ ~s(<figure id="c" class="k" data-x="1">)
+      assert html =~ ~s(<figcaption>A <strong>good</strong> caption.</figcaption>)
+      assert html =~ ~r{<figure[^>]*>\s*<pre class="syntect" style="color:#f8f8f2;}
+      refute html =~ "theme="
+      refute html =~ "carvexraw"
+
+      assert Markup.to_html!(Markup.parse_document!(src, language: :carve),
+               syntax_highlight: [engine: :syntect]
+             ) == html
+    end
+
+    test "captioned code blocks nested in containers keep their caption" do
+      html =
+        Markup.to_html!("> ```elixir\n> x\n> ```\n> ^ in quote\n",
+          language: :carve,
+          syntax_highlight: [engine: :syntect]
+        )
+
+      assert html =~ ~r{<blockquote>\s*<figure>\s*<pre class="syntect"}
+      assert html =~ "<figcaption>in quote</figcaption>"
+    end
   end
 
   describe "lumis" do

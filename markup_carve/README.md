@@ -138,6 +138,25 @@ An enabled extension turns what it claims into a `Markup.Carve.BlockExtension` o
 `Markup.Carve.Slot` nodes, and that's what it renders from; `fallback` only renders
 when nothing claims the node. Selectors and `update_nodes/3` reach into both.
 
+There is no separate `figure` node in the generated tree, this behavior matches
+carve-rs as of carve 0.2. Captioned blocks (paragraph, code block, quote, table,
+figure group) retain their existing type, and then have a `caption` stored as
+`Markup.Carve.Caption`. An image with a caption renders as a
+`Markup.Carve.Paragraph` with a `role: image`, and the caption as text inside.
+This _is_ rendered properly as a `<figure><img><figcaption></figure>` in HTML,
+this caveat only applies to the AST.
+
+This is relevant when one wishes to parse a document for its Paragraphs, and
+ignore captions. `document[:paragraph]` will return regular paragraphs AND these
+captions. To skip over them, you can filter out paragraphs with a `role: image`:
+
+```elixir
+doc
+|> Markup.Document.update_nodes(Markup.Carve.Caption, fn _ -> nil end)
+|> Access.get(:paragraph)
+|> Enum.reject(&match?(%Markup.Carve.Paragraph{role: "image"}, &1))
+```
+
 ## Syntax highlighting
 
 The `:syntect` engine is built in. [Lumis](https://hex.pm/packages/lumis) needs

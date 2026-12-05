@@ -66,6 +66,14 @@ defmodule Markup.Carve do
   Extension nodes (`Markup.Carve.BlockExtension`, `Markup.Carve.InlineExtension`)
   keep their `fallback`, which renders when no extension claims them.
 
+  Captions follow carve's tree, which has no separate figure node. A captioned
+  block (paragraph, code block, quote, table, figure group) keeps its own type and
+  holds a `caption` field, a `Markup.Carve.Caption` whose `nodes` are paragraphs.
+  A captioned image is a `Markup.Carve.Paragraph` with `role: "image"`. Both are
+  paragraphs, so `doc[:paragraph]` also returns image figures and caption text;
+  skip `role: "image"` paragraphs and `Markup.Carve.Caption` contents when you only
+  want body text.
+
   ## Sigil
 
       iex> import Markup.Sigil

@@ -2,6 +2,10 @@ defmodule Markup.Carve.SyntaxHighlight do
   @moduledoc false
   # Strips code block decorators and replaces highlighted code blocks with
   # `Markup.Carve.Raw` nodes before rendering. Ported from Djot.Highlight.
+  #
+  # A captioned code block stays a `Markup.Carve.CodeBlock`, so carve-rs still writes
+  # its `<figure>` and `<figcaption>` (and puts the block's attributes on the figure);
+  # only its `<pre>` is swapped for the highlighted one, see `Markup.Carve.AST`.
 
   alias Markup.Carve.{Attributes, Error}
   alias Markup.Document
@@ -63,10 +67,7 @@ defmodule Markup.Carve.SyntaxHighlight do
             if lang in claimed do
               {strip(block), nil}
             else
-              case highlighter.(block) do
-                {:ok, html} -> {%Markup.Carve.Raw{literal: escape_braces(html, heex?)}, nil}
-                {:error, reason} -> {strip(block), reason}
-              end
+              highlight_block(block, highlighter, heex?)
             end
 
           node, acc ->
@@ -79,6 +80,36 @@ defmodule Markup.Carve.SyntaxHighlight do
       end
     end
   end
+
+  defp highlight_block(%Markup.Carve.CodeBlock{caption: nil} = block, highlighter, heex?) do
+    case highlighter.(block) do
+      {:ok, html} -> {%Markup.Carve.Raw{literal: escape_braces(html, heex?)}, nil}
+      {:error, reason} -> {strip(block), reason}
+    end
+  end
+
+  # carve-rs puts a captioned block's attributes on its `<figure>`, so the highlighted
+  # `<pre>` only gets the decorators.
+  defp highlight_block(%Markup.Carve.CodeBlock{} = block, highlighter, heex?) do
+    case highlighter.(%{block | attrs: decorators_only(block.attrs)}) do
+      {:ok, html} ->
+        raw = %Markup.Carve.Raw{literal: escape_braces(html, heex?)}
+        {%{block | attrs: drop_decorators(block.attrs), literal: raw}, nil}
+
+      {:error, reason} ->
+        {strip(block), reason}
+    end
+  end
+
+  defp decorators_only(nil), do: nil
+
+  defp decorators_only(%Attributes{key_values: kv}),
+    do: %Attributes{key_values: for({k, _} = pair <- kv, k in @decorators, do: pair)}
+
+  defp drop_decorators(nil), do: nil
+
+  defp drop_decorators(%Attributes{key_values: kv} = attrs),
+    do: %{attrs | key_values: for({k, _} = pair <- kv, k not in @decorators, do: pair)}
 
   defp error(:lumis_not_available) do
     %Error{

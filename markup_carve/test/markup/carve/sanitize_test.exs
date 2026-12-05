@@ -7,6 +7,46 @@ defmodule Markup.Carve.SanitizeTest do
     assert Enum.sort(Keyword.keys(@default)) == Enum.sort(Keyword.keys(Markup.Sanitize.schema()))
   end
 
+  # Every tag and attribute carve-rs generates for the spec's own examples (generated
+  # markup, not attributes the source wrote) must survive the default sanitizer.
+  # Unknown authored attributes like `{k=v}` are allowed to go; that's what the
+  # allowlist is for.
+  test "sanitizing keeps carve's own markup" do
+    inputs = "test/fixtures/conformance-inputs.json" |> File.read!() |> JSON.decode!()
+
+    lost =
+      for src <- inputs["inputs"],
+          direct = Markup.to_html!(src, language: :carve),
+          sanitized = Markup.to_html!(src, language: :carve, sanitize: []),
+          pair <- tag_attrs(direct) -- tag_attrs(sanitized),
+          not authored?(pair, src),
+          uniq: true,
+          do: pair
+
+    assert lost == []
+  end
+
+  test "figures keep their id and class" do
+    src = "{#fig-dog .wide}\n![A dog](dog.png)\n^ A *good* dog.\n"
+
+    assert Markup.to_html!(src, language: :carve, sanitize: []) ==
+             Markup.to_html!(src, language: :carve)
+  end
+
+  defp tag_attrs(html) do
+    for [_, tag, attrs] <-
+          Regex.scan(~r/<([a-z][a-z0-9]*)((?:\s+[^\s=>]+(?:="[^"]*")?)*)\s*\/?>/, html),
+        name <- [
+          nil
+          | Regex.scan(~r/\s+([^\s=>]+)(?:="[^"]*")?/, attrs, capture: [1]) |> List.flatten()
+        ],
+        uniq: true,
+        do: {tag, name}
+  end
+
+  defp authored?({_tag, nil}, _src), do: false
+  defp authored?({_tag, name}, src), do: name not in ~w(id class) and String.contains?(src, name)
+
   test "removes scripts and event handlers from raw html" do
     src = "```=html\n<script>x</script><b onclick=\"y\">hi</b>\n```\n"
     html = Markup.to_html!(src, language: :carve, render: [raw_html: true], sanitize: @default)
@@ -23,7 +63,7 @@ defmodule Markup.Carve.SanitizeTest do
     assert html =~ ~s(<a href="#fnref1" role="doc-backlink" aria-label="Back to reference")
     assert html =~ ~s(<section id="T">)
     assert html =~ ~s(<section role="doc-endnotes" aria-label="Footnotes">)
-    assert html =~ ~s(<li data-task-state="x" class="task">)
+    assert html =~ ~s(<li data-task-state="x" class="task" style="list-style: none">)
     assert html =~ ~s(type="checkbox")
     assert html =~ ~s(aria-label="done")
   end

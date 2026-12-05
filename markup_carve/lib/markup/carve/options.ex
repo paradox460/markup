@@ -96,48 +96,58 @@ defmodule Markup.Carve.Options do
     opts: [type: :keyword_list, default: [], doc: "Engine-specific options."]
   ]
 
-  # MDEx's sanitize defaults (MIT), extended so carve's own output (sections,
-  # footnotes, task lists, alignment) survives sanitizing. The schema is
-  # `Markup.Sanitize.schema/0`.
+  # MDEx's sanitize defaults (MIT), extended so the markup carve-rs 0.2 generates
+  # survives sanitizing: sections, footnotes, task lists, alignment, figures,
+  # admonitions, and the `#id` and `.class` of block attribute lines. The test
+  # "sanitizing keeps carve's own markup" checks this against carve's own output.
+  # The schema is `Markup.Sanitize.schema/0`.
   @default_sanitize_options NimbleOptions.validate!(
                               [
                                 tags:
-                                  ~w(a abbr acronym area article aside b bdi bdo blockquote br caption center cite code col colgroup data dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd li map mark nav ol p pre q rp rt rtc ruby s samp section small span strike strong sub summary sup table tbody td th thead time tr tt u ul var wbr),
+                                  ~w(a abbr acronym area article aside b bdi bdo blockquote br caption center cite code col colgroup data dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd li map mark nav ol p pre q rp rt rtc ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr),
                                 clean_content_tags: ~w(script style),
                                 tag_attributes: %{
-                                  "a" => ~w(href hreflang id role aria-label),
+                                  "a" => ~w(href hreflang id class role aria-label),
+                                  "aside" => ~w(id class role aria-label aria-labelledby),
                                   "bdo" => ~w(dir),
-                                  "blockquote" => ~w(cite),
+                                  "blockquote" => ~w(id class cite),
                                   "code" => ~w(class style translate tabindex),
-                                  "div" => ~w(class style data-line),
-                                  "col" => ~w(align char charoff span),
+                                  "div" => ~w(id class style role aria-label data-line),
+                                  "col" => ~w(align char charoff span style),
                                   "colgroup" => ~w(align char charoff span),
-                                  "del" => ~w(cite datetime),
-                                  "h1" => ~w(id),
-                                  "h2" => ~w(id),
-                                  "h3" => ~w(id),
-                                  "h4" => ~w(id),
-                                  "h5" => ~w(id),
-                                  "h6" => ~w(id),
+                                  "del" => ~w(id class cite datetime),
+                                  "em" => ~w(id class),
+                                  "figure" => ~w(id class),
+                                  "h1" => ~w(id class),
+                                  "h2" => ~w(id class),
+                                  "h3" => ~w(id class),
+                                  "h4" => ~w(id class),
+                                  "h5" => ~w(id class),
+                                  "h6" => ~w(id class),
                                   "hr" => ~w(align size width),
-                                  "img" => ~w(align alt height src width),
+                                  "img" => ~w(id class align alt height src width),
                                   "input" => ~w(disabled type checked aria-label),
-                                  "ins" => ~w(cite datetime),
-                                  "li" => ~w(id class data-task-state),
-                                  "ol" => ~w(start type),
-                                  "pre" => ~w(class style),
+                                  "ins" => ~w(id class cite datetime),
+                                  "li" => ~w(id class style data-task-state),
+                                  "mark" => ~w(id class),
+                                  "ol" => ~w(id class start type data-delim),
+                                  "p" => ~w(id class),
+                                  "pre" => ~w(id class style),
                                   "q" => ~w(cite),
-                                  "section" => ~w(id role aria-label),
-                                  "span" => ~w(class style data-line),
-                                  "table" => ~w(align char charoff summary),
+                                  "section" => ~w(id class role aria-label aria-labelledby),
+                                  "span" => ~w(id class style role data-line),
+                                  "strong" => ~w(id class),
+                                  "table" => ~w(id class align char charoff summary),
                                   "tbody" => ~w(align char charoff),
-                                  "td" => ~w(align char charoff colspan headers rowspan style),
+                                  "td" =>
+                                    ~w(class align char charoff colspan headers rowspan style),
                                   "tfoot" => ~w(align char charoff),
                                   "th" =>
-                                    ~w(align char charoff colspan headers rowspan scope style),
+                                    ~w(class align char charoff colspan headers rowspan scope style),
                                   "thead" => ~w(align char charoff),
-                                  "tr" => ~w(align char charoff),
-                                  "ul" => ~w(class)
+                                  "time" => ~w(id class datetime),
+                                  "tr" => ~w(class align char charoff),
+                                  "ul" => ~w(id class)
                                 },
                                 generic_attributes: ~w(lang title),
                                 url_schemes:
