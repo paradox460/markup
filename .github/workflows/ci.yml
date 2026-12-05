@@ -122,7 +122,7 @@ jobs:
     - name: Clippy
       run: cargo clippy --manifest-path native/markup_djot_nif/Cargo.toml --all-targets -- -D warnings
     - name: Run Rust tests
-      run: cd native/markup_djot_nif && cargo test
+      run: cargo test --manifest-path native/markup_djot_nif/Cargo.toml
     - name: Run tests
       run: mix test --warnings-as-errors
     defaults:
@@ -159,7 +159,7 @@ jobs:
     - name: Clippy
       run: cargo clippy --manifest-path native/markup_carve_nif/Cargo.toml --all-targets -- -D warnings
     - name: Run Rust tests
-      run: cd native/markup_carve_nif && cargo test
+      run: cargo test --manifest-path native/markup_carve_nif/Cargo.toml
     - name: Run tests
       run: mix test --warnings-as-errors
     defaults:

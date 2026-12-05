@@ -1,3 +1,8 @@
+// Test builds leave out the NIF glue (`#[nif]`, `rustler::init!`). It calls the BEAM's
+// `enif_*` functions, which exist only once the VM loads the library, so a test binary
+// that kept them would fail to link or start. The NIF functions are unused there.
+#![cfg_attr(test, allow(dead_code))]
+
 #[macro_use]
 extern crate rustler;
 
@@ -34,7 +39,7 @@ struct LintWarningEx {
 /// Parses `source` and returns the tree JSON: the document's children, and
 /// the extension declarations the host made (`extensions`), which the tree
 /// path hands back.
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn parse(source: &str, options: CarveOptionsEx) -> Result<String, NifError> {
     isolated(|| {
         let host = options::host(&options.extensions)?;
@@ -46,7 +51,7 @@ fn parse(source: &str, options: CarveOptionsEx) -> Result<String, NifError> {
     })
 }
 
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn render_source(
     source: &str,
     target: TargetEx,
@@ -72,7 +77,7 @@ fn render_source(
 /// Renders a tree. `json` is a document whose root carries no `extensions`
 /// list; the declarations of its qualified extension nodes are rebuilt from
 /// the nodes, so an edited tree still reads.
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn render_json(json: &str, target: TargetEx, options: CarveOptionsEx) -> Result<String, NifError> {
     isolated(|| {
         let host = options::host(&options.extensions)?;
@@ -152,7 +157,7 @@ fn write(
     }
 }
 
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn lint(
     source: &str,
     options: CarveOptionsEx,
@@ -181,7 +186,7 @@ fn lint(
     })
 }
 
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn safe_html(
     html: &str,
     sanitize: Option<SanitizeOptions>,
@@ -198,7 +203,7 @@ fn safe_html(
     })
 }
 
-#[nif(schedule = "DirtyCpu")]
+#[cfg_attr(not(test), nif(schedule = "DirtyCpu"))]
 fn syntect_highlight(
     source: &str,
     language: &str,
@@ -207,11 +212,12 @@ fn syntect_highlight(
     highlight::highlight(source, language, &options)
 }
 
-#[nif]
+#[cfg_attr(not(test), nif)]
 fn syntect_themes() -> Vec<String> {
     highlight::theme_names()
 }
 
+#[cfg(not(test))]
 rustler::init!("Elixir.Markup.Carve.Native");
 
 #[cfg(test)]

@@ -85,9 +85,7 @@ local function packageJob(title: String, dir: String, nif: String?): Workflow.Jo
       }
       new {
         name = "Run Rust tests"
-        // Cargo reads .cargo/config.toml from the working directory, not the manifest's,
-        // and the crate's config holds the Linux link flag the test binary needs.
-        run = "cd native/\(nif) && cargo test"
+        run = "cargo test --manifest-path native/\(nif)/Cargo.toml"
       }
     }
     new {

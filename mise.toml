@@ -60,10 +60,8 @@ fi
 [ -n "$packages" ] || { echo "No package changes since main."; exit 0; }
 for pkg in $packages; do
   echo "==> $pkg"
-  # Run inside the crate: Cargo reads .cargo/config.toml from the working directory,
-  # and the crate's config holds the Linux link flag the test binary needs.
-  for crate in "$pkg"/native/*/; do
-    [ -e "$crate/Cargo.toml" ] && (cd "$crate" && cargo test)
+  for manifest in "$pkg"/native/*/Cargo.toml; do
+    [ -e "$manifest" ] && cargo test --manifest-path "$manifest"
   done
   (cd "$pkg" && mix test --warnings-as-errors)
 done
