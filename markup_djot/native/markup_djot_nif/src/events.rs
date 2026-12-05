@@ -608,3 +608,140 @@ fn emit(node: &Node, block_parent: bool, out: &mut Vec<Event<'static>>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use jotdown::Parser;
+
+    use super::*;
+    use crate::render::{RenderOptions, RendererEx, render};
+
+    fn parse(src: &str) -> Vec<Node> {
+        nodes_from_events(Parser::new(src))
+    }
+
+    fn html(events: impl Iterator<Item = Event<'static>>) -> String {
+        let opts = RenderOptions {
+            renderer: RendererEx::Default,
+            indent_string: String::new(),
+            indent_initial_level: 0,
+            heex: false,
+            sanitize: None,
+        };
+        render(events, &opts).unwrap()
+    }
+
+    fn paragraph(nodes: &[Node]) -> &ExParagraph {
+        match nodes {
+            [Node::Paragraph(p)] => p,
+            other => panic!("expected one paragraph, got {other:?}"),
+        }
+    }
+
+    /// Each construct converts to nodes, to events and back to the same nodes, and the
+    /// events render the same HTML as the parser's. `Node` has no `PartialEq`, so trees
+    /// compare by their `Debug` form.
+    #[test]
+    fn round_trip_preserves_nodes_and_html() {
+        let cases = [
+            "# One\n\n{#custom .c}\n## Two\n\ntext\n",
+            "* a\n* b\n",
+            "+ a\n\n+ b\n",
+            "- [x] done\n- [ ] todo\n",
+            "3. three\n4. four\n",
+            "i. one\nii. two\n",
+            "(A) one\n(B) two\n",
+            "a) one\nb) two\n",
+            "IV) four\n",
+            ": term\n\n  details\n",
+            "| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n\n^ Caption\n",
+            "::: warning\ntext\n:::\n",
+            "> a\n>\n> > b\n",
+            "``` rust\nfn x() {}\n```\n",
+            "``` =html\n<b>x</b>\n```\n",
+            "{.sep}\n* * *\n",
+            "_e_ *s* {=m=} {+i+} {-d-} H~2~O x^2^ [span]{.c #i k=v}\n",
+            "[inline](http://a.b) [ref][r] <https://x.y> <me@x.y> ![img](i.png) ![r][r]\n\n{title=t}\n[r]: http://ref.example\n",
+            "$`x` $$`y` ``a`b`` `<i>`{=html}\n",
+            "a[^n]\n\n[^n]: note\n\n  more\n",
+            "\"q\" 'q' ... -- --- :smile: a\\ b\nsoft\\\nhard\n",
+            "{% comment %}\npara\n",
+            // The value is `a\"b`: a backslash before punctuation must be re-escaped.
+            concat!(r#"{title="a\\\"b"}"#, "\npara\n"),
+        ];
+        for src in cases {
+            let nodes = parse(src);
+            let events = events_from_nodes(&nodes);
+            let again = nodes_from_events(events.clone().into_iter());
+            assert_eq!(
+                format!("{again:?}"),
+                format!("{nodes:?}"),
+                "source: {src:?}"
+            );
+            let via_nodes = html(events.into_iter());
+            assert_eq!(via_nodes, html(Parser::new(src)), "source: {src:?}");
+        }
+    }
+
+    #[test]
+    fn adjacent_text_merges_into_one_node() {
+        let nodes = parse("a\\*b");
+        match paragraph(&nodes).nodes.as_slice() {
+            [Node::Text(t)] => assert_eq!(t.literal, "a*b"),
+            other => panic!("expected one text node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn literal_containers_collect_their_text() {
+        match parse("``` rust\na\nb\n```\n").as_slice() {
+            [Node::CodeBlock(c)] => {
+                assert_eq!(c.language, "rust");
+                assert_eq!(c.literal, "a\nb\n");
+            }
+            other => panic!("expected a code block, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn comment_attributes_are_dropped() {
+        let nodes = parse("{#a .b % note % k=v}\npara\n");
+        let mut attrs = paragraph(&nodes).attributes.clone();
+        attrs.sort();
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(attrs, [pair("class", "b"), pair("id", "a"), pair("k", "v")]);
+    }
+
+    /// Nodes built in Elixir may leave list fields `nil`.
+    #[test]
+    fn missing_list_fields_use_djot_defaults() {
+        let list = |kind| {
+            Node::List(ExList {
+                kind,
+                bullet: None,
+                numbering: None,
+                style: None,
+                start: None,
+                tight: true,
+                nodes: Vec::new(),
+                attributes: Vec::new(),
+            })
+        };
+        let kind_of = |node| match &events_from_nodes(&[node])[1] {
+            Event::Start(Container::List { kind, .. }, _) => *kind,
+            other => panic!("expected a list start, got {other:?}"),
+        };
+        assert_eq!(
+            kind_of(list(ListKindEx::Ordered)),
+            ListKind::Ordered {
+                numbering: OrderedListNumbering::Decimal,
+                style: OrderedListStyle::Period,
+                start: 1,
+            }
+        );
+        assert_eq!(
+            kind_of(list(ListKindEx::Bullet)),
+            ListKind::Unordered(ListBulletType::Dash)
+        );
+    }
+}

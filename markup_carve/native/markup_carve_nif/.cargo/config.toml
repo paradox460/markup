@@ -3,6 +3,13 @@ rustflags = [
     "-C", "link-arg=-undefined",
     "-C", "link-arg=dynamic_lookup",
 ]
+# On Linux, rustler links `enif_*` directly and the BEAM provides them at load time.
+# A cdylib may leave them undefined, but `cargo test` builds an executable, which can't
+# link without this. It doesn't change the NIF's symbols.
+[target.'cfg(target_os = "linux")']
+rustflags = [
+    "-C", "link-arg=-Wl,--unresolved-symbols=ignore-all",
+]
 # https://github.com/rust-lang/rust/issues/59302
 [target.x86_64-unknown-linux-musl]
 rustflags = [

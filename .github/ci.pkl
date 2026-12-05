@@ -81,7 +81,11 @@ local function packageJob(title: String, dir: String, nif: String?): Workflow.Jo
     when (nif != null) {
       new {
         name = "Clippy"
-        run = "cargo clippy --manifest-path native/\(nif)/Cargo.toml -- -D warnings"
+        run = "cargo clippy --manifest-path native/\(nif)/Cargo.toml --all-targets -- -D warnings"
+      }
+      new {
+        name = "Run Rust tests"
+        run = "cargo test --manifest-path native/\(nif)/Cargo.toml"
       }
     }
     new {

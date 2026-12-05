@@ -24,16 +24,17 @@ steps {
   }
   // Builtin: glob **/*.rs + rustfmt.toml, one job per Cargo.toml crate.
   ["cargo_fmt"] = Builtins.cargo_fmt
-  // One job per crate. Also runs when the crate's Cargo.toml/Cargo.lock change. The check
-  // only writes target/, so it is marked "read" and can run alongside cargo_fmt's check.
+  // One job per crate, including its tests. Also runs when the crate's Cargo.toml/Cargo.lock
+  // change. The check only writes target/, so it is marked "read" and can run alongside
+  // cargo_fmt's check.
   ["cargo_clippy"] = (Builtins.cargo_clippy) {
     glob = List("**/*.rs", "**/Cargo.toml", "**/Cargo.lock")
     check = new CommandSpec {
-      command = "cargo clippy --manifest-path {{workspace_indicator}} --quiet -- -D warnings"
+      command = "cargo clippy --manifest-path {{workspace_indicator}} --all-targets --quiet -- -D warnings"
       effect = "read"
     }
     fix = new CommandSpec {
-      command = "cargo clippy --manifest-path {{workspace_indicator}} --fix --allow-dirty --allow-staged --quiet -- -D warnings"
+      command = "cargo clippy --manifest-path {{workspace_indicator}} --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings"
       effect = "write"
     }
   }

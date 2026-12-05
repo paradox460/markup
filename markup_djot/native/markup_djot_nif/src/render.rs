@@ -179,3 +179,75 @@ impl<'s, I: Iterator<Item = Event<'s>>> Iterator for EventAdapter<'s, I> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use jotdown::SpanLinkType;
+
+    use super::*;
+
+    fn heex(events: Vec<Event<'static>>, heex: bool) -> String {
+        let opts = RenderOptions {
+            renderer: RendererEx::Minified,
+            indent_string: String::new(),
+            indent_initial_level: 0,
+            heex,
+            sanitize: None,
+        };
+        render(events.into_iter(), &opts).unwrap()
+    }
+
+    fn paragraph(inner: Vec<Event<'static>>) -> Vec<Event<'static>> {
+        let mut events = vec![Event::Start(Container::Paragraph, Default::default())];
+        events.extend(inner);
+        events.push(Event::End(Container::Paragraph));
+        events
+    }
+
+    fn raw_heex() -> Container<'static> {
+        Container::RawInline {
+            format: Cow::Borrowed("heex"),
+        }
+    }
+
+    fn text(s: &'static str) -> Event<'static> {
+        Event::Str(Cow::Borrowed(s))
+    }
+
+    #[test]
+    fn heex_escapes_every_brace_in_text() {
+        let html = heex(paragraph(vec![text("{a}}b{")]), true);
+        assert_eq!(html, "<p>&lbrace;a&rbrace;&rbrace;b&lbrace;</p>");
+    }
+
+    /// Raw HEEx passes through as HTML, image alt text stays literal, and escaping
+    /// resumes once both close.
+    #[test]
+    fn heex_leaves_raw_and_image_text_alone() {
+        let image = Container::Image(Cow::Borrowed("i.png"), SpanLinkType::Inline);
+        let events = paragraph(vec![
+            Event::Start(raw_heex(), Default::default()),
+            text("{@x}"),
+            Event::End(raw_heex()),
+            Event::Start(image.clone(), Default::default()),
+            text("a{b}"),
+            Event::End(image),
+            text("{y}"),
+        ]);
+        assert_eq!(
+            heex(events, true),
+            r#"<p>{@x}<img alt="a{b}" src="i.png">&lbrace;y&rbrace;</p>"#
+        );
+    }
+
+    #[test]
+    fn without_heex_braces_stay_and_heex_raw_is_dropped() {
+        let events = paragraph(vec![
+            Event::Start(raw_heex(), Default::default()),
+            text("{@x}"),
+            Event::End(raw_heex()),
+            text("{y}"),
+        ]);
+        assert_eq!(heex(events, false), "<p>{y}</p>");
+    }
+}

@@ -660,3 +660,134 @@ pub fn lint_options(spec: &CarveOptionsEx, lint: &LintOptionsEx, names: &[String
         .collect();
     o
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::ErrorKind;
+
+    fn ext(name: &str, pairs: Vec<(&str, OptValue)>) -> ExtensionSpec {
+        let pairs = pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        (name.to_string(), pairs)
+    }
+
+    fn str(s: &str) -> OptValue {
+        OptValue::Str(s.to_string())
+    }
+
+    /// The message of an invalid-option error from building a host.
+    fn host_error(spec: Vec<ExtensionSpec>) -> String {
+        match host(&spec) {
+            Err((ErrorKind::InvalidOption, message)) => message,
+            Err((kind, message)) => panic!("expected InvalidOption, got {kind:?}: {message}"),
+            Ok(_) => panic!("expected an error"),
+        }
+    }
+
+    fn render(spec: Vec<ExtensionSpec>, source: &str) -> String {
+        let host = host(&spec).unwrap_or_else(|(_, m)| panic!("{m}"));
+        host.carve.render(source, &Options::default()).unwrap()
+    }
+
+    #[test]
+    fn unknown_extension_is_rejected() {
+        assert_eq!(
+            host_error(vec![ext("nope", vec![])]),
+            "unknown carve extension: nope"
+        );
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert_eq!(
+            host_error(vec![ext("details", vec![("x", OptValue::Bool(true))])]),
+            r#"extension "details" takes no options (got "x")"#
+        );
+        assert_eq!(
+            host_error(vec![ext("index", vec![("x", OptValue::Bool(true))])]),
+            r#"unknown option "x" for extension "index" (accepted: backref_label)"#
+        );
+    }
+
+    #[test]
+    fn wrong_value_types_are_rejected() {
+        let wrong = r#"option "symbol" for extension "heading_permalinks" has the wrong type"#;
+        let spec = ext("heading_permalinks", vec![("symbol", OptValue::Int(1))]);
+        assert_eq!(host_error(vec![spec]), wrong);
+
+        // An Elixir integer outside the field's range is a type error, not a truncation.
+        let spec = ext("heading_numbers", vec![("min_level", OptValue::Int(256))]);
+        assert_eq!(
+            host_error(vec![spec]),
+            r#"option "min_level" for extension "heading_numbers" has the wrong type"#
+        );
+    }
+
+    #[test]
+    fn unknown_enum_values_list_the_accepted_ones() {
+        let toc = ext("table_of_contents", vec![("list_type", str("dl"))]);
+        assert_eq!(
+            host_error(vec![toc]),
+            r#"unknown value "dl" for option "list_type" of extension "table_of_contents" (accepted: ul, ol)"#
+        );
+    }
+
+    #[test]
+    fn options_reach_the_engine_and_the_last_duplicate_wins() {
+        let permalinks = |pairs| render(vec![ext("heading_permalinks", pairs)], "# A\n");
+        assert!(!render(vec![], "# A\n").contains('§'));
+        let html = permalinks(vec![("symbol", str("¶")), ("symbol", str("§"))]);
+        assert!(html.contains('§') && !html.contains('¶'), "{html}");
+    }
+
+    /// An empty Elixir list decodes as the first list variant, `Ints`.
+    #[test]
+    fn empty_lists_fit_either_list_type() {
+        assert_eq!(
+            Vec::<String>::from_opt(&OptValue::Ints(vec![])),
+            Some(vec![])
+        );
+        assert_eq!(Vec::<u8>::from_opt(&OptValue::Strs(vec![])), Some(vec![]));
+        assert_eq!(Vec::<u8>::from_opt(&OptValue::Ints(vec![1, 300])), None);
+        assert_eq!(Vec::<String>::from_opt(&OptValue::Ints(vec![1])), None);
+    }
+
+    #[test]
+    fn hosts_record_the_names_lint_needs_once_each() {
+        let host = host(&[ext("tabs", vec![]), ext("img_fence", vec![])]).unwrap();
+        assert_eq!(
+            host.names,
+            [
+                "carve.tabs",
+                "carve.tab",
+                "carve.imgFence.img",
+                "carve.imgFence.image"
+            ]
+        );
+
+        let spec = CarveOptionsEx {
+            extensions: Vec::new(),
+            positions: false,
+            heading_ids: HeadingIdsEx::Lower,
+            raw_html: false,
+            profile: ProfileEx::Full,
+            mode: ModeEx::Static,
+            sections: false,
+            source_lines: false,
+            mention_url: None,
+            tag_url: None,
+            symbols: Vec::new(),
+            smart_typography: true,
+            soft_break: SoftBreakEx::Newline,
+            heading_shift: 0,
+            align_tables: false,
+        };
+        let lint = LintOptionsEx {
+            rules: Vec::new(),
+            platforms: Vec::new(),
+            upgrade: false,
+        };
+        let names = ["b", "a", "b"].map(String::from);
+        assert_eq!(lint_options(&spec, &lint, &names).extensions, ["b", "a"]);
+    }
+}

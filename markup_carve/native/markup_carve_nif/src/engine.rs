@@ -64,3 +64,41 @@ fn panic_message(payload: Box<dyn Any + Send>) -> String {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panic_kind_and_message(result: Result<(), NifError>) -> String {
+        match result {
+            Err((ErrorKind::Panic, message)) => message,
+            other => panic!("expected a panic error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn isolated_returns_the_closure_result() {
+        assert!(matches!(isolated(|| Ok(7)), Ok(7)));
+        assert!(matches!(
+            isolated::<()>(|| Err(invalid_option("bad"))),
+            Err((ErrorKind::InvalidOption, m)) if m == "bad"
+        ));
+    }
+
+    #[test]
+    fn isolated_turns_panics_into_errors() {
+        let n = 3;
+        assert_eq!(
+            panic_kind_and_message(isolated(|| panic!("formatted {n}"))),
+            "formatted 3"
+        );
+        assert_eq!(
+            panic_kind_and_message(isolated(|| panic!("literal"))),
+            "literal"
+        );
+        assert_eq!(
+            panic_kind_and_message(isolated(|| std::panic::panic_any(1))),
+            "carve engine panicked"
+        );
+    }
+}

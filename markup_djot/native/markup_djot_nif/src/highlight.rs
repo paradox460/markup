@@ -97,3 +97,102 @@ pub fn theme_names() -> Vec<String> {
     names.sort();
     names
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> SyntectOptions {
+        SyntectOptions {
+            theme: None,
+            pre_class: None,
+            pre_attrs: Vec::new(),
+            highlight_lines: Vec::new(),
+            highlight_lines_style: None,
+            highlight_lines_class: None,
+        }
+    }
+
+    #[test]
+    fn highlight_lines_ranges_are_inclusive() {
+        let o = SyntectOptions {
+            highlight_lines: vec![(2, 3)],
+            highlight_lines_class: Some("hl".into()),
+            ..opts()
+        };
+        let html = highlight("a\nb\nc\nd\n", "txt", &o).unwrap();
+        let marked: Vec<&str> = html
+            .split("<span class=\"line")
+            .skip(1)
+            .map(|s| {
+                if s.starts_with(" highlighted hl\"") {
+                    "y"
+                } else {
+                    "n"
+                }
+            })
+            .collect();
+        assert_eq!(marked, ["n", "y", "y", "n"]);
+    }
+
+    #[test]
+    fn user_strings_are_escaped_in_markup() {
+        let o = SyntectOptions {
+            pre_class: Some("a\"b".into()),
+            pre_attrs: vec![("data-x".into(), "\"><script>".into())],
+            highlight_lines: vec![(1, 1)],
+            highlight_lines_style: Some("x\"y".into()),
+            ..opts()
+        };
+        let html = highlight("<b>\n", "\"lang", &o).unwrap();
+        assert!(
+            html.starts_with("<pre class=\"syntect a&quot;b\""),
+            "{html}"
+        );
+        assert!(
+            html.contains(" data-x=\"&quot;&gt;&lt;script&gt;\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("<code class=\"language-&quot;lang\">"),
+            "{html}"
+        );
+        assert!(html.contains("style=\"x&quot;y\""), "{html}");
+        assert!(html.contains("&lt;b&gt;"), "{html}");
+        assert!(
+            !html.contains("<script>") && !html.contains("<b>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn unknown_language_falls_back_to_plain_text() {
+        let html = highlight("x = 1\n", "no-such-language", &opts()).unwrap();
+        assert!(html.contains("x = 1"), "{html}");
+    }
+
+    #[test]
+    fn unknown_theme_is_an_error() {
+        let o = SyntectOptions {
+            theme: Some("nope".into()),
+            ..opts()
+        };
+        assert_eq!(
+            highlight("x", "txt", &o).unwrap_err(),
+            "unknown syntect theme: nope"
+        );
+    }
+
+    #[test]
+    fn every_listed_theme_highlights() {
+        let names = theme_names();
+        assert!(names.is_sorted() && !names.is_empty());
+        for name in names {
+            let o = SyntectOptions {
+                theme: Some(name.clone()),
+                ..opts()
+            };
+            assert!(highlight("x\n", "rust", &o).is_ok(), "theme {name}");
+        }
+    }
+}

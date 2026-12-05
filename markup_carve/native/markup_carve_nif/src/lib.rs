@@ -213,3 +213,40 @@ fn syntect_themes() -> Vec<String> {
 }
 
 rustler::init!("Elixir.Markup.Carve.Native");
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn declarations_cover_qualified_extension_nodes_at_any_depth() {
+        let root = json!({
+            "type": "document",
+            "children": [
+                {"type": "block_extension", "name": "acme.box", "version": "1", "slots": {"body": []}},
+                {"type": "paragraph", "children": [
+                    {"type": "inline_extension", "name": "acme.box", "version": "2", "slots": {"title": []}},
+                    {"type": "inline_extension", "name": "local", "slots": {"x": []}}
+                ]},
+                {"type": "text", "name": "acme.not_an_extension"}
+            ]
+        });
+        let found = declarations(&root);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let d = &found[0];
+        assert_eq!(d["name"], "acme.box");
+        assert_eq!(d["slots"], json!(["body", "title"]));
+        assert_eq!(d["required"], false);
+        assert!(d["version"] == "1" || d["version"] == "2", "{d}");
+    }
+
+    #[test]
+    fn invalid_json_is_an_invalid_ast_error() {
+        assert!(matches!(
+            decode("{"),
+            Err((engine::ErrorKind::InvalidAst, _))
+        ));
+    }
+}
