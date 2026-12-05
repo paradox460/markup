@@ -2,7 +2,7 @@ defmodule Markup.Carve.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/paradox460/markup"
-  @version "0.1.0"
+  @version "0.1.1"
   @dev? String.ends_with?(@version, "-dev")
   @force_build? System.get_env("MARKUP_CARVE_BUILD") in ~w[1 true]
 
