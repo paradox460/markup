@@ -23,24 +23,16 @@ pub fn error(kind: ErrorKind, e: impl std::fmt::Display) -> NifError {
     (kind, e.to_string())
 }
 
-pub fn profile(e: carve::ProfileViolationError) -> NifError {
-    error(ErrorKind::ProfileViolation, e)
-}
-
-pub fn ast(e: carve::AstJsonError) -> NifError {
-    error(ErrorKind::InvalidAst, e)
-}
-
-pub fn render(e: impl std::fmt::Display) -> NifError {
-    error(ErrorKind::Render, e)
-}
-
-/// A profile refusal keeps its kind when it arrives through the Carve writer.
-pub fn write(e: carve::CarveWriteError) -> NifError {
-    match e {
-        carve::CarveWriteError::Profile(e) => profile(e),
-        carve::CarveWriteError::Render(e) => render(e),
-    }
+/// Maps a carve-rs error to its category.
+pub fn engine(e: carve::api::Error) -> NifError {
+    use carve::api::Error as E;
+    let kind = match &e {
+        E::Input { .. } => ErrorKind::ProfileViolation,
+        E::Tree(_) | E::Layout { .. } | E::Patch { .. } => ErrorKind::InvalidAst,
+        E::Option { .. } | E::Unsupported { .. } => ErrorKind::InvalidOption,
+        _ => ErrorKind::Render,
+    };
+    error(kind, e)
 }
 
 pub fn invalid_option(message: impl Into<String>) -> NifError {

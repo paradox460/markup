@@ -37,17 +37,19 @@ defmodule Markup.Carve do
       iex> Markup.convert("/hi/ *there*", :plain_text, language: :carve)
       {:ok, "hi there\\n"}
 
-  `:carve` output writes canonical Carve source. Given source, it runs carve-rs's
-  formatter; given a document, it writes the (possibly edited) tree back to Carve.
+  `:carve` output writes canonical Carve 0.2 source. Given source, it runs
+  carve-rs's formatter; given a document, it writes the (possibly edited) tree
+  back to Carve. Carve 0.2 spells headings with `=`, so Markdown-style `#` headings
+  are rewritten:
 
       iex> Markup.convert("#  Title", :carve, language: :carve)
-      {:ok, "# Title\\n"}
+      {:ok, "= Title\\n"}
 
   ## Tree
 
   Nodes are `Markup.Carve.*` structs (see `Markup.Carve.Heading`,
-  `Markup.Carve.Paragraph`, …) decoded from carve's AST exchange format.
-  Headings are top-level blocks; `<section>` wrapping happens at render time
+  `Markup.Carve.Paragraph`, …) decoded from carve's 2.0 tree format. Headings
+  are top-level blocks; `<section>` wrapping happens at render time
   (`render: [sections: true]`). Bare-atom selectors match a `Markup.Node` kind
   first (so `:strikethrough` finds both `Markup.Carve.Strike` and
   `Markup.Carve.Delete`), and otherwise resolve under `Markup.Carve`:
@@ -58,9 +60,11 @@ defmodule Markup.Carve do
       iex> doc[:text] |> Enum.map(& &1.literal)
       ["Hello ", "world"]
 
-  Text, code and raw content is in `literal`, and link and image targets are in
-  `url`, as in the other languages. carve's JSON still calls them `value`,
-  `content`, `href` and `src`.
+  Child lists are `nodes`, text and code content is `literal`, and link and
+  image targets are `url`, as in the other languages. carve's JSON calls them
+  `children`, `value`, `href` and `src`. A code block's language is `syntax`.
+  Extension nodes (`Markup.Carve.BlockExtension`, `Markup.Carve.InlineExtension`)
+  keep their `fallback`, which renders when no extension claims them.
 
   ## Sigil
 
@@ -196,10 +200,21 @@ defmodule Markup.Carve do
   @lint_schema [
     extensions: [type: {:list, :any}, default: [], doc: "As the `:extensions` option."],
     parse: [type: :keyword_list, default: [], doc: "As the `:parse` option."],
-    caption_hints: [
+    raw_html: [type: :boolean, default: false, doc: "As `render: [raw_html: ...]`."],
+    rules: [
+      type: {:map, :string, {:in, [:on, :off]}},
+      default: %{},
+      doc: "Turn catalog rules on or off by id, e.g. `%{\"caption-looking-paragraph\" => :off}`."
+    ],
+    platforms: [
+      type: {:list, {:in, [:github]}},
+      default: [],
+      doc: "Also check portability to these platforms."
+    ],
+    upgrade: [
       type: :boolean,
       default: false,
-      doc: "Also flag paragraphs that look like a caption missing its `^` marker."
+      doc: "Also report the Carve 0.1 migration notices."
     ]
   ]
 
@@ -219,24 +234,32 @@ defmodule Markup.Carve do
   @spec lint(String.t(), keyword()) :: [Markup.Carve.LintWarning.t()]
   def lint(source, opts \\ []) when is_binary(source) do
     opts = NimbleOptions.validate!(opts, @lint_schema)
-    doc = Document.new(__MODULE__, extensions: opts[:extensions], parse: opts[:parse])
-    native = %{Renderer.native_options(doc) | lint_caption_hints: opts[:caption_hints]}
 
-    case Native.lint(source, native) do
+    doc =
+      Document.new(__MODULE__,
+        extensions: opts[:extensions],
+        parse: opts[:parse],
+        render: [raw_html: opts[:raw_html]]
+      )
+
+    lint = %{
+      rules: for({id, setting} <- opts[:rules], do: {id, Atom.to_string(setting)}),
+      platforms: Enum.map(opts[:platforms], &Atom.to_string/1),
+      upgrade: opts[:upgrade]
+    }
+
+    case Native.lint(source, Renderer.native_options(doc), lint) do
       {:ok, warnings} -> warnings
       {:error, reason} -> raise Error.native(reason)
     end
   end
 
   @doc """
-  The carve-rs extension names accepted by the `:extensions` option.
+  The carve-rs standard extension names accepted by the `:extensions` option.
 
       iex> :table_of_contents in Markup.Carve.extensions()
       true
   """
   @spec extensions() :: [atom()]
-  def extensions do
-    # Registry keys are trusted and bounded.
-    Native.extensions() |> Enum.map(&String.to_atom(String.replace(&1, "-", "_")))
-  end
+  def extensions, do: Extensions.names()
 end

@@ -6,17 +6,15 @@ defmodule Markup.Carve.Options do
     positions: [
       type: :boolean,
       default: false,
-      doc: "Record `pos` (codepoint spans) on every node."
+      doc: "Record `pos` (lines, columns and UTF-8 byte offsets) on every node."
     ],
-    lowercase_heading_ids: [
-      type: :boolean,
-      default: false,
-      doc: "Lowercase generated heading ids."
-    ],
-    ascii_heading_ids: [
-      type: {:in, [:off, :fold, :strict]},
-      default: :off,
-      doc: "Transliterate generated heading ids to ASCII."
+    heading_ids: [
+      type:
+        {:in,
+         [:off, :keep_case, :lower, :ascii, :ascii_strict, :ascii_lower, :ascii_strict_lower]},
+      default: :keep_case,
+      doc:
+        "How generated heading ids are spelled: `:off` generates none; `:lower` lowercases; the `:ascii*` modes transliterate to ASCII (`:ascii_strict` drops what can't be transliterated)."
     ]
   ]
 
@@ -24,50 +22,46 @@ defmodule Markup.Carve.Options do
     sections: [
       type: :boolean,
       default: true,
-      doc: "Wrap top-level headings and their content in `<section>`."
+      doc: "Wrap headings and their content in `<section>`."
     ],
     source_lines: [
       type: :boolean,
       default: false,
-      doc: "Add `data-source-line` to top-level blocks."
+      doc: "Add `data-source-line` to blocks."
     ],
     mode: [
       type: {:in, [:interactive, :static]},
       default: :interactive,
       doc: "HTML render mode; `:static` flattens interactive constructs."
     ],
-    safe: [
+    raw_html: [
       type: :boolean,
       default: false,
       doc:
-        "Escape raw HTML (`` `x`{=html} ``, ```` ```=html ````) instead of emitting it. `Markup.Carve.Raw` nodes are rejected unless `allow_raw: true`."
+        "Emit raw HTML written in the source (`` `x`{=html} ``, ```` ```=html ````). Off by default, as in carve-rs, which then renders it as code. `Markup.Carve.Raw` nodes from plugins aren't affected."
     ],
     profile: [
-      type: {:in, [nil, :full, :article, :comment, :minimal]},
-      default: nil,
+      type: {:in, [:full, :article, :comment, :minimal]},
+      default: :full,
       doc:
-        "carve-rs feature-restriction profile for untrusted input. `Markup.Carve.Raw` nodes are rejected unless `allow_raw: true`."
-    ],
-    profile_base_host: [
-      type: {:or, [:string, nil]},
-      default: nil,
-      doc: "Host the profile's link policy treats as internal."
+        "carve-rs feature-restriction profile for untrusted input. Any profile other than `:full` rejects `Markup.Carve.Raw` nodes unless `allow_raw: true`."
     ],
     allow_raw: [
       type: :boolean,
       default: false,
       doc:
-        "Render `Markup.Carve.Raw` nodes from plugins when `safe:` or `profile:` is set. `Markup.Carve.Raw` is written verbatim, bypassing both, so without this such a document fails with reason `:raw_not_allowed`. Enable only if every plugin that emits `Markup.Carve.Raw` is trusted."
+        "Render `Markup.Carve.Raw` nodes from plugins under a restricting `profile:`. `Markup.Carve.Raw` is written verbatim and bypasses the profile, so without this such a document fails with reason `:raw_not_allowed`. Enable only if every plugin that emits `Markup.Carve.Raw` is trusted."
     ],
     mention_url: [
       type: {:or, [:string, nil]},
       default: nil,
-      doc: "URL template for `@user` mentions, e.g. `\"https://example.com/{}\"`."
+      doc:
+        "URL template for `@user` mentions; `{name}` is replaced, e.g. `\"https://example.com/{name}\"`."
     ],
     tag_url: [
       type: {:or, [:string, nil]},
       default: nil,
-      doc: "URL template for `#tag`s."
+      doc: "URL template for `#tag`s; `{name}` is replaced."
     ],
     symbols: [
       type: {:map, :string, :string},
@@ -76,9 +70,19 @@ defmodule Markup.Carve.Options do
         "`:name:` replacements, emitted as _trusted_ raw HTML. Never build them from user input."
     ],
     smart_typography: [
-      type: {:in, [:glyph, :source, :quotes_source]},
-      default: :glyph,
-      doc: "Markdown output only: emit glyphs or the author's source runs."
+      type: :boolean,
+      default: true,
+      doc: "Write smart punctuation as glyphs; `false` keeps the characters as typed."
+    ],
+    soft_break: [
+      type: {:in, [:newline, :space, :br]},
+      default: :newline,
+      doc: "How a soft line break is written in HTML."
+    ],
+    heading_shift: [
+      type: {:in, 0..5},
+      default: 0,
+      doc: "Add this to every heading's level when rendering."
     ],
     align_tables: [
       type: :boolean,
@@ -156,22 +160,29 @@ defmodule Markup.Carve.Options do
       type: {:list, :any},
       default: [],
       doc: """
-      carve-rs built-in extensions, in render order: a name or `{name, options}`,
-      e.g. `[:table_of_contents, heading_permalinks: [symbol: "§"]]`. Names are
-      `Markup.Carve.extensions/0`. Options (omitted keys keep the engine default):
-      `autolink` (`allowed_schemes`), `code_group` (`wrapper_class`, `panel_class`,
-      `label_class`, `radio_class`, `id_prefix`), `external_links` (`target`, `rel`,
-      `nofollow`), `heading_level_shift` (`shift`), `heading_permalinks` (`symbol`,
-      `css_class`, `aria_label`, `levels`, `prepend`, `show_on_hover`,
+      carve-rs standard extensions, in registration order: a name or
+      `{name, options}`, e.g. `[:table_of_contents, heading_permalinks: [symbol: "§"]]`.
+      Names are `Markup.Carve.extensions/0`. Options (omitted keys keep the engine
+      default): `autolink` (`allowed_schemes`), `citations` (`mode`:
+      `:numbered | :author_date`), `code_group` (`mode`: `:css | :aria`,
+      `wrapper_class`, `panel_class`, `label_class`, `radio_class`, `id_prefix`,
+      `group_label`), `color_swatch` (`position`: `:before | :after | :none`,
+      `shape`: `:square | :round | :ring`, `tint`, `reveal`), `external_links`
+      (`target`, `rel`, `nofollow`), `fenced_render` (`languages`, `css_class`,
+      `tag`: `:pre | :div`, `content_mode`: `:text | :json`, `wrap_in_figure`,
+      `figure_class`, `label`), the `fenced_render_*` presets (`css_class`, `tag`,
+      `wrap_in_figure`, `figure_class`, `label`), `heading_numbers` (`min_level`,
+      `label`, `crossref`: `:number | :number_title | :title`), `heading_permalinks`
+      (`symbol`, `css_class`, `aria_label`, `levels`, `prepend`, `show_on_hover`,
       `copy_to_clipboard`, `lowercase_ids`), `heading_reference` (`css_class`),
-      `math_block` (`language`), `wikilinks` (`css_class`, `new_window`),
-      `heading_numbers` (`min_level`, `label`, `crossref`: `:number | :number_title | :title`),
-      `table_of_contents` (`min_level`, `max_level`, `list_type`: `:ul | :ol`,
-      `css_class`, `position`: `:top | :bottom`, `lowercase_ids`), `tabs` (`mode`:
-      `:css | :aria`, `wrapper_class`, `tab_class`, `label_class`, `radio_class`,
-      `id_prefix`), `fenced_render` (`languages`, `css_class`, `tag`, `content_mode`:
-      `:text | :json`, `wrap_in_figure`, `figure_class`), `img_fence` (`allow_style`,
-      `allow_links`, `allow_animation`, `allow_external_images`). Putting the option
+      `index` (`backref_label`), `link_policy` (`allowed_schemes`, `denied_schemes`,
+      `allowed_domains`, `denied_domains`, `allow_external`, `allow_internal`,
+      `rel`, `base_host`), `math_block` (`language`), `smart_quotes` (`locale`,
+      `open_double_quote`, `close_double_quote`, `open_single_quote`,
+      `close_single_quote`), `tab_normalize` (`width`), `table_of_contents`
+      (`min_level`, `max_level`, `list_type`: `:ul | :ol`, `css_class`, `position`:
+      `:top | :bottom`, `collapsible`, `summary`, `open`), `tabs` (`mode`:
+      `:css | :aria`), `wikilinks` (`css_class`, `new_window`). Putting the option
       again merges by name: a repeated name replaces its entry in place.
       """
     ],

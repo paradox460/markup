@@ -1,20 +1,19 @@
 defmodule Markup.Carve.AST do
   @moduledoc false
-  # Codec between carve's AST exchange JSON (resources/ast-schema.json) and the
-  # node structs in lib/markup/carve/nodes.ex. Elixir recursion is heap-backed, so
-  # trees nested to carve's container cap are safe here.
+  # Codec between carve's 2.0 tree JSON (spec-data/ast-schema.json in carve-rs)
+  # and the node structs in lib/markup/carve/nodes.ex. Elixir recursion is
+  # heap-backed, so trees nested to carve's container cap are safe here.
 
   alias Markup.Carve.{Attributes, Error, Nodes, Pos}
 
-  @const_true %{
-    Markup.Carve.BlockQuote => [:fenced],
-    Markup.Carve.DefinitionList => [:loose],
-    Markup.Carve.List => [:bare_marker],
-    Markup.Carve.Paragraph => [:block_image],
-    Markup.Carve.Strong => [:bold_italic],
-    Markup.Carve.Image => [:resolved],
-    Markup.Carve.Link => [:resolved]
-  }
+  @ast_version "2.0"
+
+  # The inline node types of the 2.0 schema (a paragraph's children).
+  @inline_types ~w(abbreviation autolink caption_number citation_group code comment
+    critic_comment delete emphasis footnote_ref hard_break highlight image inline_extension
+    inline_footnote insert link literal_inline math mention non_breaking_space raw_inline ruby
+    small_caps smart_punctuation snippet_use soft_break span strike strong subscript
+    superscript symbol tag text underline xref)
 
   @pos_keys %{
     "startLine" => :start_line,
@@ -76,8 +75,7 @@ defmodule Markup.Carve.AST do
     %Attributes{
       id: m["id"],
       classes: m["classes"] || [],
-      key_values: m["keyValues"] || %{},
-      order: m["order"] || []
+      key_values: Enum.map(m["keyValues"] || [], fn [k, v] -> {k, v} end)
     }
   end
 
@@ -90,13 +88,10 @@ defmodule Markup.Carve.AST do
     end)
   end
 
-  defp decode_value(:pairs, pairs) do
-    Enum.map(pairs, fn pair ->
-      %Markup.Carve.RubyPair{
-        base: decode_list(Map.get(pair, "base", [])),
-        annotation: decode_list(Map.get(pair, "annotation", []))
-      }
-    end)
+  defp decode_value(:slots, slots) when is_map(slots) do
+    slots
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.map(fn {name, nodes} -> %Markup.Carve.Slot{name: name, nodes: decode_list(nodes)} end)
   end
 
   defp decode_value(_kind, value), do: value
@@ -115,7 +110,7 @@ defmodule Markup.Carve.AST do
     }
 
     {children, state} = encode_list(nodes, :blocks, state)
-    root = %{"type" => "document", "children" => children, "srcByteLength" => 0}
+    root = %{"type" => "document", "astVersion" => @ast_version, "children" => children}
     {:ok, JSON.encode!(root), state.raws}
   catch
     {:carve_ast, reason} -> error(reason)
@@ -129,9 +124,14 @@ defmodule Markup.Carve.AST do
   defp encode_node(%Markup.Carve.Raw{literal: html}, kind, %{html?: true} = state),
     do: placeholder(html, kind, state)
 
-  defp encode_node(%Markup.Carve.Raw{literal: html}, kind, state) do
-    type = if kind == :inlines, do: "raw_inline", else: "raw_block"
-    {%{"type" => type, "format" => "html", "content" => html}, state}
+  defp encode_node(%Markup.Carve.Raw{literal: html}, :inlines, state),
+    do: {%{"type" => "raw_inline", "format" => "html", "value" => html}, state}
+
+  # A raw block's value ends in a line break (carve-rs refuses to write one
+  # that doesn't).
+  defp encode_node(%Markup.Carve.Raw{literal: html}, _kind, state) do
+    html = if String.ends_with?(html, "\n"), do: html, else: html <> "\n"
+    {%{"type" => "raw_block", "format" => "html", "value" => html}, state}
   end
 
   defp encode_node(%mod{format: "heex", literal: content}, kind, %{heex?: true} = state)
@@ -147,16 +147,11 @@ defmodule Markup.Carve.AST do
 
   defp encode_node(other, _kind, _state), do: throw({:carve_ast, {:invalid_node, other}})
 
-  defp encode_fields(%module{} = node, type, fields, state) do
-    omit_false = Map.get(@const_true, module, [])
-
+  defp encode_fields(node, type, fields, state) do
     Enum.reduce(fields, {%{"type" => type}, state}, fn {field, key, kind}, {map, state} ->
       case Map.fetch!(node, field) do
         nil ->
           {map, state}
-
-        false when kind == :scalar ->
-          if field in omit_false, do: {map, state}, else: {Map.put(map, key, false), state}
 
         value ->
           case encode_value(kind, value, state) do
@@ -181,8 +176,7 @@ defmodule Markup.Carve.AST do
         [
           {"id", attrs.id, nil},
           {"classes", attrs.classes, []},
-          {"keyValues", attrs.key_values, %{}},
-          {"order", attrs.order, []}
+          {"keyValues", Enum.map(attrs.key_values, fn {k, v} -> [k, v] end), []}
         ]
         |> Enum.reject(fn {_, value, empty} -> value == empty end)
         |> Map.new(fn {key, value, _} -> {key, value} end)
@@ -202,16 +196,25 @@ defmodule Markup.Carve.AST do
     {map, state}
   end
 
-  defp encode_value(:pairs, pairs, state) do
-    Enum.map_reduce(pairs, state, fn %Markup.Carve.RubyPair{base: base, annotation: annotation},
-                                     state ->
-      {base, state} = encode_list(base, :inlines, state)
-      {annotation, state} = encode_list(annotation, :inlines, state)
-      {%{"base" => base, "annotation" => annotation}, state}
+  defp encode_value(:slots, slots, state) do
+    Enum.reduce(slots, {%{}, state}, fn %Markup.Carve.Slot{name: name, nodes: nodes},
+                                        {map, state} ->
+      {encoded, state} = encode_list(nodes, slot_kind(nodes), state)
+      {Map.put(map, name, encoded), state}
     end)
   end
 
   defp encode_value(_kind, value, state), do: {value, state}
+
+  # Slot content is blocks or inlines; the raw placeholders need to know which.
+  defp slot_kind([%module{} | _]) do
+    case Nodes.spec(module) do
+      %{type: type} when type in @inline_types -> :inlines
+      _ -> :blocks
+    end
+  end
+
+  defp slot_kind(_), do: :blocks
 
   defp placeholder(html, kind, state) do
     token = @token_prefix <> state.nonce <> "x" <> Integer.to_string(state.next) <> "x"

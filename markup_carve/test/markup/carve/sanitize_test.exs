@@ -9,7 +9,7 @@ defmodule Markup.Carve.SanitizeTest do
 
   test "removes scripts and event handlers from raw html" do
     src = "```=html\n<script>x</script><b onclick=\"y\">hi</b>\n```\n"
-    html = Markup.to_html!(src, language: :carve, sanitize: @default)
+    html = Markup.to_html!(src, language: :carve, render: [raw_html: true], sanitize: @default)
     assert html =~ "<b>hi</b>"
     refute html =~ "script"
     refute html =~ "onclick"
@@ -23,14 +23,18 @@ defmodule Markup.Carve.SanitizeTest do
     assert html =~ ~s(<a href="#fnref1" role="doc-backlink" aria-label="Back to reference")
     assert html =~ ~s(<section id="T">)
     assert html =~ ~s(<section role="doc-endnotes" aria-label="Footnotes">)
-    assert html =~ ~s(<li data-task-state="x">)
+    assert html =~ ~s(<li data-task-state="x" class="task">)
     assert html =~ ~s(type="checkbox")
     assert html =~ ~s(aria-label="done")
   end
 
   test "sanitize options merge over defaults" do
     html =
-      Markup.to_html!("```=html\n<b>x</b>\n```\n", language: :carve, sanitize: [rm_tags: ["b"]])
+      Markup.to_html!("```=html\n<b>x</b>\n```\n",
+        language: :carve,
+        render: [raw_html: true],
+        sanitize: [rm_tags: ["b"]]
+      )
 
     refute html =~ "<b>"
   end

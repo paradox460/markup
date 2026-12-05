@@ -4,10 +4,12 @@ defmodule Markup.Document.Traversal do
   # itself based on https://github.com/philss/floki/blob/96955f925d62989b6f0bfaf09ce6505e67e04fbb/lib/floki/traversal.ex
   #
   # Walks every child field of a node (Markup.Node.child_fields/1) in order,
-  # post-order. List fields drop children that map to `nil`/`:pop`; a
-  # single-node field can't be removed.
+  # post-order. Children that map to `nil`/`:pop` are removed: dropped from a
+  # list field, and a single-node field becomes `nil`.
 
   alias Markup.Node
+
+  @removed [nil, :pop]
 
   def traverse_and_update(node, fun), do: fun.(map_children(node, fun))
 
@@ -21,7 +23,7 @@ defmodule Markup.Document.Traversal do
       case Map.fetch!(node, field) do
         nil -> node
         list when is_list(list) -> Map.put(node, field, map_list(list, fun))
-        child -> Map.put(node, field, single!(traverse_and_update(child, fun), field, module))
+        child -> Map.put(node, field, single(traverse_and_update(child, fun)))
       end
     end)
   end
@@ -32,7 +34,7 @@ defmodule Markup.Document.Traversal do
 
   defp map_list([node | rest], fun) do
     case traverse_and_update(node, fun) do
-      removed when removed in [nil, :pop] -> map_list(rest, fun)
+      removed when removed in @removed -> map_list(rest, fun)
       mapped -> [mapped | map_list(rest, fun)]
     end
   end
@@ -49,7 +51,7 @@ defmodule Markup.Document.Traversal do
 
         child ->
           {child, acc} = traverse_and_update(child, acc, fun)
-          {Map.put(node, field, single!(child, field, module)), acc}
+          {Map.put(node, field, single(child)), acc}
       end
     end)
   end
@@ -60,7 +62,7 @@ defmodule Markup.Document.Traversal do
 
   defp map_list([node | rest], acc, fun) do
     case traverse_and_update(node, acc, fun) do
-      {removed, acc} when removed in [nil, :pop] ->
+      {removed, acc} when removed in @removed ->
         map_list(rest, acc, fun)
 
       {mapped, acc} ->
@@ -69,8 +71,6 @@ defmodule Markup.Document.Traversal do
     end
   end
 
-  defp single!(%_{} = node, _field, _module), do: node
-
-  defp single!(_, field, module),
-    do: raise(ArgumentError, "cannot remove #{field} of #{inspect(module)}")
+  defp single(removed) when removed in @removed, do: nil
+  defp single(node), do: node
 end

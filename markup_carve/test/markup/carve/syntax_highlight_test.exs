@@ -33,12 +33,12 @@ defmodule Markup.Carve.SyntaxHighlightTest do
       refute html =~ "highlight_lines="
     end
 
-    test "highlighted output is not gated by safe:" do
+    test "highlighted output is not gated by a profile" do
       html =
         Markup.to_html!(@src,
           language: :carve,
           syntax_highlight: [engine: :syntect],
-          render: [safe: true]
+          render: [profile: :article]
         )
 
       assert html =~ ~s(<pre class="syntect")
@@ -89,7 +89,7 @@ defmodule Markup.Carve.SyntaxHighlightTest do
       html =
         Markup.to_html!("```mermaid\ngraph TD\n```\n",
           language: :carve,
-          extensions: [:fenced_render],
+          extensions: [:fenced_render_mermaid],
           syntax_highlight: [engine: :syntect]
         )
 

@@ -44,21 +44,20 @@ defmodule Markup.Carve.Renderer do
   defp highlight(doc, :html, heex?), do: Markup.Carve.SyntaxHighlight.apply(doc, heex?)
   defp highlight(doc, _target, _heex?), do: {:ok, doc}
 
-  # Markup.Carve.Raw skips carve-rs, so safe:/profile: never see it. Checked before
-  # highlighting, whose own Markup.Carve.Raw output is trusted.
+  # Markup.Carve.Raw skips carve-rs, so a restricting profile never sees it.
+  # Checked before highlighting, whose own Markup.Carve.Raw output is trusted.
   defp check_raw(doc, :html) do
     render = Document.get_option(doc, :render)
 
     gated? =
-      not Keyword.fetch!(render, :allow_raw) and
-        (Keyword.fetch!(render, :safe) or Keyword.fetch!(render, :profile) != nil)
+      not Keyword.fetch!(render, :allow_raw) and Keyword.fetch!(render, :profile) != :full
 
     if gated? and Enum.any?(doc, &match?(%Markup.Carve.Raw{}, &1)) do
       {:error,
        %Error{
          reason: :raw_not_allowed,
          message:
-           "Markup.Carve.Raw is not rendered when safe: or profile: is set; pass render: [allow_raw: true] if every plugin emitting it is trusted"
+           "Markup.Carve.Raw is not rendered under a restricting profile: set; pass render: [allow_raw: true] if every plugin emitting it is trusted"
        }}
     else
       :ok
@@ -104,20 +103,19 @@ defmodule Markup.Carve.Renderer do
     %{
       extensions: Markup.Carve.Extensions.to_native(Document.get_option(doc, :extensions, [])),
       positions: Keyword.fetch!(parse, :positions),
-      lowercase_heading_ids: Keyword.fetch!(parse, :lowercase_heading_ids),
-      ascii_heading_ids: Keyword.fetch!(parse, :ascii_heading_ids),
+      heading_ids: Keyword.fetch!(parse, :heading_ids),
+      raw_html: Keyword.fetch!(render, :raw_html),
+      profile: Keyword.fetch!(render, :profile),
+      mode: Keyword.fetch!(render, :mode),
       sections: Keyword.fetch!(render, :sections),
       source_lines: Keyword.fetch!(render, :source_lines),
-      mode: Keyword.fetch!(render, :mode),
-      safe: Keyword.fetch!(render, :safe),
-      profile: Keyword.fetch!(render, :profile),
-      profile_base_host: Keyword.fetch!(render, :profile_base_host),
       mention_url: Keyword.fetch!(render, :mention_url),
       tag_url: Keyword.fetch!(render, :tag_url),
       symbols: Map.to_list(Keyword.fetch!(render, :symbols)),
       smart_typography: Keyword.fetch!(render, :smart_typography),
-      align_tables: Keyword.fetch!(render, :align_tables),
-      lint_caption_hints: false
+      soft_break: Keyword.fetch!(render, :soft_break),
+      heading_shift: Keyword.fetch!(render, :heading_shift),
+      align_tables: Keyword.fetch!(render, :align_tables)
     }
   end
 end

@@ -25,6 +25,26 @@ defmodule Markup.Carve.CarveOptionsTest do
                "§"
     end
 
+    test "extension nodes survive an edit and re-render" do
+      src = "```mermaid\ngraph TD;\n```\n\n:::: tabs\n::: tab \"One\"\nHi\n:::\n::::\n"
+      opts = [language: :carve, extensions: [:fenced_render_mermaid, :tabs]]
+      doc = Markup.parse_document!(src, opts)
+
+      assert ["carve.fencedRender.mermaid", "carve.tabs", "carve.tab"] =
+               Enum.map(doc[Markup.Carve.BlockExtension], & &1.name)
+
+      html =
+        doc
+        |> Markup.Document.update_nodes(:text, &%{&1 | literal: String.upcase(&1.literal)})
+        |> Markup.to_html!()
+
+      assert html =~ ~s(<pre class="mermaid")
+      assert html =~ ~s(<div class="tabs")
+      assert html =~ "HI"
+      upcased = src |> String.replace("Hi", "HI") |> String.replace("One", "ONE")
+      assert html == Markup.to_html!(upcased, opts)
+    end
+
     test "invalid names and options raise" do
       assert_raise ArgumentError, ~r/unknown carve extension :nope/, fn ->
         Markup.new(language: :carve, extensions: [:nope])
@@ -40,10 +60,13 @@ defmodule Markup.Carve.CarveOptionsTest do
     end
   end
 
-  test "safe escapes raw html" do
-    html = Markup.to_html!("`<b>x</b>`{=html}", language: :carve, render: [safe: true])
+  test "raw html is off unless raw_html: true" do
+    html = Markup.to_html!("`<b>x</b>`{=html}", language: :carve)
     refute html =~ "<b>x</b>"
     assert html =~ "&lt;b&gt;"
+
+    assert Markup.to_html!("`<b>x</b>`{=html}", language: :carve, render: [raw_html: true]) =~
+             "<b>x</b>"
   end
 
   describe "profiles" do
@@ -57,13 +80,11 @@ defmodule Markup.Carve.CarveOptionsTest do
                "<h1"
     end
 
-    test "reject over-length input" do
+    test "reject over-length source" do
       long = String.duplicate("a", 10_001)
 
-      for input <- [long, Markup.parse_document!(long, language: :carve)] do
-        assert {:error, %Markup.Carve.Error{reason: {:profile_violation, _}}} =
-                 Markup.to_html(input, language: :carve, render: [profile: :minimal])
-      end
+      assert {:error, %Markup.Carve.Error{reason: {:profile_violation, _}}} =
+               Markup.to_html(long, language: :carve, render: [profile: :minimal])
     end
   end
 
@@ -82,7 +103,7 @@ defmodule Markup.Carve.CarveOptionsTest do
   end
 
   test "carve output writes canonical source" do
-    assert "# Title\n" <> _ = Markup.convert!("#  Title\n\n/a/ *b*", :carve, language: :carve)
+    assert "= Title\n" <> _ = Markup.convert!("#  Title\n\n/a/ *b*", :carve, language: :carve)
   end
 
   test "lint" do
@@ -92,5 +113,9 @@ defmodule Markup.Carve.CarveOptionsTest do
              Markup.Carve.lint(src)
 
     assert binary_part(src, w.start_offset, w.end_offset - w.start_offset) == "{#orphan .cls}"
+  end
+
+  test "lint rules can be turned off" do
+    assert [] = Markup.Carve.lint("{#orphan}\n", rules: %{"unattached-block-attribute" => :off})
   end
 end

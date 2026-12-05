@@ -13,7 +13,7 @@ All your markup parsing needs in a single clean API.
 | --- | --- | --- | --- |
 | `markup_markdown` | CommonMark / GFM (`:markdown`) | [comrak](https://github.com/kivikakk/comrak) via `mdex_native` | `:html`, `:xml`, `:markdown` |
 | `markup_djot` | [Djot](https://djot.net) (`:djot`) | [jotdown](https://crates.io/crates/jotdown) | `:html` |
-| `markup_carve` | [Carve](https://markup-carve.github.io/carve/) (`:carve`) | [carve-rs](https://github.com/markup-carve/carve-rs) | `:html`, `:markdown`, `:plain_text`, `:ansi`, `:carve` |
+| `markup_carve` | [Carve](https://markup-carve.github.io/carve/) 0.2 (`:carve`) | [carve-rs](https://github.com/markup-carve/carve-rs) | `:html`, `:markdown`, `:plain_text`, `:ansi`, `:carve` |
 
 The design is heavily inspired by [MDEx](https://hex.pm/packages/mdex): a document AST with `Access` and `Enumerable`, a plugin pipeline, sanitization, HEEx and streaming.
 
@@ -36,7 +36,7 @@ The design is heavily inspired by [MDEx](https://hex.pm/packages/mdex): a docume
 - Code block decorators (Djot and Carve)
 - HTML sanitization with [ammonia](https://crates.io/crates/ammonia)
 - [~MU sigil](https://hexdocs.pm/markup/Markup.Sigil.html) for documents, HTML, HEEx and every other format
-- Carve's safe mode, restriction profiles, built-in extensions and linter
+- Carve's restriction profiles, raw HTML control, standard extensions and linter
 
 ## Installation
 

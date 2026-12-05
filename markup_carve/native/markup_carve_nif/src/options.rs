@@ -1,20 +1,20 @@
-//! Options decoded from Elixir and their conversion into `carve::Options`.
-//!
-//! Extension option mapping ported from carve-py (MIT),
-//! https://github.com/markup-carve/carve-py src/lib.rs `build_configured_extension`.
+//! Options decoded from Elixir and their conversion into a carve-rs host and
+//! `carve::api::Options`.
 
-use carve::extensions::registry;
-use carve::{
-    AsciiHeadingIds, Autolink, AutolinkOptions, CarveExtension, CodeGroup, CodeGroupOptions,
-    ContentMode, CrossrefStyle, ExternalLinks, ExternalLinksOptions, FencedRender,
-    FencedRenderOptions, HeadingLevelShift, HeadingLevelShiftOptions, HeadingNumbers,
-    HeadingNumbersOptions, HeadingPermalinks, HeadingPermalinksOptions, HeadingReference,
-    HeadingReferenceOptions, ImgFence, ListType, MathBlock, MathBlockOptions, Mode, Options,
-    Position, Profile, SmartTypographyMode, TableOfContents, TableOfContentsOptions, Tabs,
-    TabsMode, TabsOptions, Wikilinks, WikilinksOptions,
+use std::collections::{BTreeMap, BTreeSet};
+
+use carve::api::extensions::{
+    self as x, AutolinkOptions, CitationMode, CitationsOptions, CodeGroupMode, CodeGroupOptions,
+    ColorSwatchOptions, ContentMode, CrossrefStyle, ExternalLinksOptions, FencedRenderOptions,
+    HeadingNumbersOptions, HeadingPermalinksOptions, HeadingReferenceOptions, IndexOptions,
+    LinkPolicyOptions, ListType, MathBlockOptions, Position, PresetOptions, SmartQuotesOptions,
+    SwatchPosition, SwatchShape, TableOfContentsOptions, Tag, WikilinksOptions,
+};
+use carve::api::{
+    Carve, HeadingIds, LintOptions, Mode, Options, Profile, Social, SoftBreak, WriteOptions,
 };
 
-use crate::engine::{NifError, invalid_option};
+use crate::engine::{NifError, engine, invalid_option};
 
 #[derive(NifUnitEnum, Clone, Copy)]
 pub enum ModeEx {
@@ -31,17 +31,21 @@ pub enum ProfileEx {
 }
 
 #[derive(NifUnitEnum, Clone, Copy)]
-pub enum AsciiEx {
+pub enum HeadingIdsEx {
     Off,
-    Fold,
-    Strict,
+    KeepCase,
+    Lower,
+    Ascii,
+    AsciiStrict,
+    AsciiLower,
+    AsciiStrictLower,
 }
 
 #[derive(NifUnitEnum, Clone, Copy)]
-pub enum SmartEx {
-    Glyph,
-    Source,
-    QuotesSource,
+pub enum SoftBreakEx {
+    Newline,
+    Space,
+    Br,
 }
 
 #[derive(NifUnitEnum, Clone, Copy)]
@@ -51,6 +55,19 @@ pub enum TargetEx {
     PlainText,
     Ansi,
     Carve,
+}
+
+impl TargetEx {
+    /// The carve-rs writer target of a non-HTML output.
+    pub fn writer(self) -> &'static str {
+        match self {
+            TargetEx::Html => "html",
+            TargetEx::Markdown => "markdown",
+            TargetEx::PlainText => "plain",
+            TargetEx::Ansi => "ansi",
+            TargetEx::Carve => "carve",
+        }
+    }
 }
 
 #[derive(NifUntaggedEnum, Clone)]
@@ -67,21 +84,27 @@ pub type ExtensionSpec = (String, Vec<(String, OptValue)>);
 #[derive(NifMap)]
 pub struct CarveOptionsEx {
     pub extensions: Vec<ExtensionSpec>,
-    pub safe: bool,
-    pub profile: Option<ProfileEx>,
-    pub profile_base_host: Option<String>,
+    pub positions: bool,
+    pub heading_ids: HeadingIdsEx,
+    pub raw_html: bool,
+    pub profile: ProfileEx,
     pub mode: ModeEx,
     pub sections: bool,
     pub source_lines: bool,
-    pub positions: bool,
-    pub lowercase_heading_ids: bool,
-    pub ascii_heading_ids: AsciiEx,
     pub mention_url: Option<String>,
     pub tag_url: Option<String>,
     pub symbols: Vec<(String, String)>,
-    pub smart_typography: SmartEx,
+    pub smart_typography: bool,
+    pub soft_break: SoftBreakEx,
+    pub heading_shift: u8,
     pub align_tables: bool,
-    pub lint_caption_hints: bool,
+}
+
+#[derive(NifMap)]
+pub struct LintOptionsEx {
+    pub rules: Vec<(String, String)>,
+    pub platforms: Vec<String>,
+    pub upgrade: bool,
 }
 
 impl From<ModeEx> for Mode {
@@ -96,30 +119,34 @@ impl From<ModeEx> for Mode {
 impl From<ProfileEx> for Profile {
     fn from(profile: ProfileEx) -> Self {
         match profile {
-            ProfileEx::Full => Profile::full(),
-            ProfileEx::Article => Profile::article(),
-            ProfileEx::Comment => Profile::comment(),
-            ProfileEx::Minimal => Profile::minimal(),
+            ProfileEx::Full => Profile::Full,
+            ProfileEx::Article => Profile::Article,
+            ProfileEx::Comment => Profile::Comment,
+            ProfileEx::Minimal => Profile::Minimal,
         }
     }
 }
 
-impl From<AsciiEx> for AsciiHeadingIds {
-    fn from(ascii: AsciiEx) -> Self {
-        match ascii {
-            AsciiEx::Off => AsciiHeadingIds::Off,
-            AsciiEx::Fold => AsciiHeadingIds::Fold,
-            AsciiEx::Strict => AsciiHeadingIds::Strict,
+impl From<HeadingIdsEx> for HeadingIds {
+    fn from(ids: HeadingIdsEx) -> Self {
+        match ids {
+            HeadingIdsEx::Off => HeadingIds::Off,
+            HeadingIdsEx::KeepCase => HeadingIds::KeepCase,
+            HeadingIdsEx::Lower => HeadingIds::Lower,
+            HeadingIdsEx::Ascii => HeadingIds::Ascii,
+            HeadingIdsEx::AsciiStrict => HeadingIds::AsciiStrict,
+            HeadingIdsEx::AsciiLower => HeadingIds::AsciiLower,
+            HeadingIdsEx::AsciiStrictLower => HeadingIds::AsciiStrictLower,
         }
     }
 }
 
-impl From<SmartEx> for SmartTypographyMode {
-    fn from(smart: SmartEx) -> Self {
-        match smart {
-            SmartEx::Glyph => SmartTypographyMode::Glyph,
-            SmartEx::Source => SmartTypographyMode::Source,
-            SmartEx::QuotesSource => SmartTypographyMode::QuotesSource,
+impl From<SoftBreakEx> for SoftBreak {
+    fn from(soft: SoftBreakEx) -> Self {
+        match soft {
+            SoftBreakEx::Newline => SoftBreak::Newline,
+            SoftBreakEx::Space => SoftBreak::Space,
+            SoftBreakEx::Br => SoftBreak::Br,
         }
     }
 }
@@ -156,10 +183,21 @@ impl FromOpt for u8 {
     }
 }
 
+impl FromOpt for usize {
+    fn from_opt(value: &OptValue) -> Option<Self> {
+        match value {
+            OptValue::Int(i) => usize::try_from(*i).ok(),
+            _ => None,
+        }
+    }
+}
+
 impl FromOpt for Vec<String> {
     fn from_opt(value: &OptValue) -> Option<Self> {
         match value {
             OptValue::Strs(v) => Some(v.clone()),
+            // An empty Elixir list decodes as the first list variant.
+            OptValue::Ints(v) if v.is_empty() => Some(Vec::new()),
             _ => None,
         }
     }
@@ -172,6 +210,12 @@ impl FromOpt for Vec<u8> {
             OptValue::Strs(v) if v.is_empty() => Some(Vec::new()),
             _ => None,
         }
+    }
+}
+
+impl<T: FromOpt> FromOpt for Option<T> {
+    fn from_opt(value: &OptValue) -> Option<Self> {
+        T::from_opt(value).map(Some)
     }
 }
 
@@ -188,6 +232,10 @@ impl Opts<'_> {
             .iter()
             .find(|(k, _)| !accepted.contains(&k.as_str()))
         {
+            Some((key, _)) if accepted.is_empty() => Err(invalid_option(format!(
+                "extension {:?} takes no options (got {key:?})",
+                self.extension
+            ))),
             Some((key, _)) => Err(invalid_option(format!(
                 "unknown option {key:?} for extension {:?} (accepted: {})",
                 self.extension,
@@ -245,63 +293,221 @@ impl Opts<'_> {
                 ))
             })
     }
-}
 
-/// Builds the boxed extensions for `spec`. Names arrive in registry (kebab) spelling.
-pub fn build_extensions(spec: &[ExtensionSpec]) -> Result<Vec<Box<dyn CarveExtension>>, NifError> {
-    spec.iter()
-        .map(|(name, pairs)| build_extension(name, pairs))
-        .collect()
-}
-
-fn build_extension(
-    key: &str,
-    pairs: &[(String, OptValue)],
-) -> Result<Box<dyn CarveExtension>, NifError> {
-    let Some(default) = registry::by_key(key) else {
-        return Err(invalid_option(format!("unknown carve extension: {key}")));
-    };
-    if pairs.is_empty() {
-        return Ok(default);
+    fn set_enum<T: Copy>(
+        &self,
+        key: &str,
+        field: &mut T,
+        values: &[(&str, T)],
+    ) -> Result<(), NifError> {
+        if let Some(v) = self.enum_value(key, values)? {
+            *field = v;
+        }
+        Ok(())
     }
+}
+
+/// A carve-rs host with the extensions of a spec registered, and the standard
+/// names of what they declare (for lint).
+pub struct Host {
+    pub carve: Carve,
+    pub names: Vec<String>,
+}
+
+const TAGS: &[(&str, Tag)] = &[("pre", Tag::Pre), ("div", Tag::Div)];
+
+/// Builds a host with the extensions of `spec`, in order. Names arrive in
+/// Elixir (snake_case) spelling.
+pub fn host(spec: &[ExtensionSpec]) -> Result<Host, NifError> {
+    let mut host = Host {
+        carve: Carve::new(),
+        names: Vec::new(),
+    };
+    for (name, pairs) in spec {
+        add_extension(&mut host, name, pairs)?;
+    }
+    Ok(host)
+}
+
+fn register(host: &mut Host, bundle: x::Bundle) -> Result<(), NifError> {
+    host.names
+        .extend(bundle.extensions.iter().map(|e| e.declaration.name.clone()));
+    host.carve.register(bundle).map_err(engine)
+}
+
+fn standard(host: &mut Host, names: &[&str]) -> Result<(), NifError> {
+    for name in names {
+        host.carve.enable_standard(name, true).map_err(engine)?;
+        host.names.push((*name).to_string());
+    }
+    Ok(())
+}
+
+fn preset(o: &Opts<'_>) -> Result<PresetOptions, NifError> {
+    o.check_keys(&[
+        "css_class",
+        "tag",
+        "wrap_in_figure",
+        "figure_class",
+        "label",
+    ])?;
+    let mut opts = PresetOptions::default();
+    o.set("css_class", &mut opts.css_class)?;
+    o.set("wrap_in_figure", &mut opts.wrap_in_figure)?;
+    o.set("figure_class", &mut opts.figure_class)?;
+    o.set("label", &mut opts.label)?;
+    if let Some(tag) = o.enum_value("tag", TAGS)? {
+        opts.tag = Some(tag);
+    }
+    Ok(opts)
+}
+
+fn add_extension(host: &mut Host, key: &str, pairs: &[(String, OptValue)]) -> Result<(), NifError> {
     let o = Opts {
         extension: key,
         pairs,
     };
     macro_rules! configured {
-        ($ty:ty, $ctor:path, [$($field:ident),* $(,)?]) => {{
+        ($ty:ty, $factory:path, [$($field:ident),* $(,)?]) => {{
             o.check_keys(&[$(stringify!($field)),*])?;
+            #[allow(unused_mut)]
             let mut opts = <$ty>::default();
             $(o.set(stringify!($field), &mut opts.$field)?;)*
-            Ok(Box::new($ctor(opts)) as Box<dyn CarveExtension>)
+            register(host, $factory(opts))
+        }};
+    }
+    macro_rules! plain {
+        ($factory:expr) => {{
+            o.check_keys(&[])?;
+            register(host, $factory)
         }};
     }
     match key {
-        "autolink" => configured!(AutolinkOptions, Autolink::with_options, [allowed_schemes]),
-        "code-group" => configured!(
-            CodeGroupOptions,
-            CodeGroup::with_options,
-            [
-                wrapper_class,
-                panel_class,
-                label_class,
-                radio_class,
-                id_prefix
-            ]
-        ),
-        "external-links" => configured!(
+        "autolink" => configured!(AutolinkOptions, x::autolink, [allowed_schemes]),
+        "citations" => {
+            o.check_keys(&["mode"])?;
+            let mut opts = CitationsOptions::default();
+            o.set_enum(
+                "mode",
+                &mut opts.mode,
+                &[
+                    ("numbered", CitationMode::Numbered),
+                    ("author-date", CitationMode::AuthorDate),
+                ],
+            )?;
+            register(host, x::citations(opts))
+        }
+        "code_callouts" => plain!(x::code_callouts()),
+        "code_group" => {
+            o.check_keys(&[
+                "mode",
+                "wrapper_class",
+                "panel_class",
+                "label_class",
+                "radio_class",
+                "id_prefix",
+                "group_label",
+            ])?;
+            let mut opts = CodeGroupOptions::default();
+            o.set_enum(
+                "mode",
+                &mut opts.mode,
+                &[("css", CodeGroupMode::Css), ("aria", CodeGroupMode::Aria)],
+            )?;
+            o.set("wrapper_class", &mut opts.wrapper_class)?;
+            o.set("panel_class", &mut opts.panel_class)?;
+            o.set("label_class", &mut opts.label_class)?;
+            o.set("radio_class", &mut opts.radio_class)?;
+            o.set("id_prefix", &mut opts.id_prefix)?;
+            o.set("group_label", &mut opts.group_label)?;
+            register(host, x::code_group(opts))
+        }
+        "color_swatch" => {
+            o.check_keys(&["position", "shape", "tint", "reveal"])?;
+            let mut opts = ColorSwatchOptions::default();
+            o.set_enum(
+                "position",
+                &mut opts.position,
+                &[
+                    ("before", SwatchPosition::Before),
+                    ("after", SwatchPosition::After),
+                    ("none", SwatchPosition::None),
+                ],
+            )?;
+            o.set_enum(
+                "shape",
+                &mut opts.shape,
+                &[
+                    ("square", SwatchShape::Square),
+                    ("round", SwatchShape::Round),
+                    ("ring", SwatchShape::Ring),
+                ],
+            )?;
+            o.set("tint", &mut opts.tint)?;
+            o.set("reveal", &mut opts.reveal)?;
+            register(host, x::color_swatch(opts))
+        }
+        "details" => plain!(x::details()),
+        "external_links" => configured!(
             ExternalLinksOptions,
-            ExternalLinks::with_options,
+            x::external_links,
             [target, rel, nofollow]
         ),
-        "heading-level-shift" => configured!(
-            HeadingLevelShiftOptions,
-            HeadingLevelShift::with_options,
-            [shift]
-        ),
-        "heading-permalinks" => configured!(
+        "fenced_render" => {
+            o.check_keys(&[
+                "languages",
+                "css_class",
+                "tag",
+                "content_mode",
+                "wrap_in_figure",
+                "figure_class",
+                "label",
+            ])?;
+            let mut opts = FencedRenderOptions::default();
+            o.set("languages", &mut opts.language)?;
+            o.set("css_class", &mut opts.css_class)?;
+            o.set("wrap_in_figure", &mut opts.wrap_in_figure)?;
+            o.set("figure_class", &mut opts.figure_class)?;
+            o.set("label", &mut opts.label)?;
+            if let Some(tag) = o.enum_value("tag", TAGS)? {
+                opts.tag = Some(tag);
+            }
+            o.set_enum(
+                "content_mode",
+                &mut opts.content_mode,
+                &[("text", ContentMode::Text), ("json", ContentMode::Json)],
+            )?;
+            let bundle = x::fenced_render(opts).map_err(engine)?;
+            register(host, bundle)
+        }
+        "fenced_render_abc" => register(host, x::abc(preset(&o)?)),
+        "fenced_render_chart" => register(host, x::chart(preset(&o)?)),
+        "fenced_render_d2" => register(host, x::d2(preset(&o)?)),
+        "fenced_render_graphviz" => register(host, x::graphviz(preset(&o)?)),
+        "fenced_render_mermaid" => register(host, x::mermaid(preset(&o)?)),
+        "fenced_render_plantuml" => register(host, x::plantuml(preset(&o)?)),
+        "fenced_render_vega_lite" => register(host, x::vega_lite(preset(&o)?)),
+        "fenced_render_wavedrom" => register(host, x::wavedrom(preset(&o)?)),
+        "glossary" => plain!(x::glossary()),
+        "heading_numbers" => {
+            o.check_keys(&["min_level", "label", "crossref"])?;
+            let mut opts = HeadingNumbersOptions::default();
+            o.set("min_level", &mut opts.min_level)?;
+            o.set("label", &mut opts.label)?;
+            o.set_enum(
+                "crossref",
+                &mut opts.crossref,
+                &[
+                    ("number", CrossrefStyle::Number),
+                    ("number-title", CrossrefStyle::NumberTitle),
+                    ("title", CrossrefStyle::Title),
+                ],
+            )?;
+            register(host, x::heading_numbers(opts))
+        }
+        "heading_permalinks" => configured!(
             HeadingPermalinksOptions,
-            HeadingPermalinks::with_options,
+            x::heading_permalinks,
             [
                 symbol,
                 css_class,
@@ -313,164 +519,144 @@ fn build_extension(
                 lowercase_ids
             ]
         ),
-        "heading-reference" => configured!(
-            HeadingReferenceOptions,
-            HeadingReference::with_options,
-            [css_class]
-        ),
-        "math-block" => configured!(MathBlockOptions, MathBlock::with_options, [language]),
-        "wikilinks" => configured!(
-            WikilinksOptions,
-            Wikilinks::with_options,
-            [css_class, new_window]
-        ),
-        "heading-numbers" => {
-            o.check_keys(&["min_level", "label", "crossref"])?;
-            let mut opts = HeadingNumbersOptions::default();
-            o.set("min_level", &mut opts.min_level)?;
-            o.set("label", &mut opts.label)?;
-            if let Some(v) = o.enum_value(
-                "crossref",
-                &[
-                    ("number", CrossrefStyle::Number),
-                    ("number-title", CrossrefStyle::NumberTitle),
-                    ("title", CrossrefStyle::Title),
-                ],
-            )? {
-                opts.crossref = v;
-            }
-            Ok(Box::new(HeadingNumbers::with_options(opts)))
+        "heading_reference" => {
+            configured!(HeadingReferenceOptions, x::heading_reference, [css_class])
         }
-        "table-of-contents" => {
+        "img_fence" => {
+            o.check_keys(&[])?;
+            standard(host, &["carve.imgFence.img", "carve.imgFence.image"])
+        }
+        "index" => configured!(IndexOptions, x::index, [backref_label]),
+        "inline_footnotes_to_parentheses" => plain!(x::inline_footnotes_to_parentheses()),
+        "link_policy" => configured!(
+            LinkPolicyOptions,
+            x::link_policy,
+            [
+                allowed_schemes,
+                denied_schemes,
+                allowed_domains,
+                denied_domains,
+                allow_external,
+                allow_internal,
+                rel,
+                base_host
+            ]
+        ),
+        "list_table" => plain!(x::list_table()),
+        "math_block" => configured!(MathBlockOptions, x::math_block, [language]),
+        "semantic_span" => plain!(x::semantic_span()),
+        "smart_quotes" => {
+            o.check_keys(&[
+                "locale",
+                "open_double_quote",
+                "close_double_quote",
+                "open_single_quote",
+                "close_single_quote",
+            ])?;
+            let mut opts = SmartQuotesOptions::default();
+            o.set("locale", &mut opts.locale)?;
+            o.set("open_double_quote", &mut opts.open_double_quote)?;
+            o.set("close_double_quote", &mut opts.close_double_quote)?;
+            o.set("open_single_quote", &mut opts.open_single_quote)?;
+            o.set("close_single_quote", &mut opts.close_single_quote)?;
+            register(host, x::smart_quotes(&opts))
+        }
+        "spoiler" => plain!(x::spoiler()),
+        "tab_normalize" => {
+            o.check_keys(&["width"])?;
+            let width = o.get::<usize>("width")?.unwrap_or(2);
+            let bundle = x::tab_normalize(width).map_err(engine)?;
+            register(host, bundle)
+        }
+        "table_of_contents" => {
             o.check_keys(&[
                 "min_level",
                 "max_level",
                 "list_type",
                 "css_class",
                 "position",
-                "lowercase_ids",
+                "collapsible",
+                "summary",
+                "open",
             ])?;
             let mut opts = TableOfContentsOptions::default();
             o.set("min_level", &mut opts.min_level)?;
             o.set("max_level", &mut opts.max_level)?;
             o.set("css_class", &mut opts.css_class)?;
-            o.set("lowercase_ids", &mut opts.lowercase_ids)?;
-            if let Some(v) =
-                o.enum_value("list_type", &[("ul", ListType::Ul), ("ol", ListType::Ol)])?
-            {
-                opts.list_type = v;
-            }
-            if let Some(v) = o.enum_value(
+            o.set("collapsible", &mut opts.collapsible)?;
+            o.set("summary", &mut opts.summary)?;
+            o.set("open", &mut opts.open)?;
+            o.set_enum(
+                "list_type",
+                &mut opts.list_type,
+                &[("ul", ListType::Ul), ("ol", ListType::Ol)],
+            )?;
+            o.set_enum(
                 "position",
+                &mut opts.position,
                 &[("top", Position::Top), ("bottom", Position::Bottom)],
-            )? {
-                opts.position = v;
-            }
-            Ok(Box::new(TableOfContents::with_options(opts)))
+            )?;
+            register(host, x::table_of_contents(opts))
         }
         "tabs" => {
-            o.check_keys(&[
-                "mode",
-                "wrapper_class",
-                "tab_class",
-                "label_class",
-                "radio_class",
-                "id_prefix",
-            ])?;
-            let mut opts = TabsOptions::default();
-            o.set("wrapper_class", &mut opts.wrapper_class)?;
-            o.set("tab_class", &mut opts.tab_class)?;
-            o.set("label_class", &mut opts.label_class)?;
-            o.set("radio_class", &mut opts.radio_class)?;
-            o.set("id_prefix", &mut opts.id_prefix)?;
-            if let Some(v) =
-                o.enum_value("mode", &[("css", TabsMode::Css), ("aria", TabsMode::Aria)])?
-            {
-                opts.mode = v;
-            }
-            Ok(Box::new(Tabs::with_options(opts)))
+            o.check_keys(&["mode"])?;
+            let mode = o.get::<String>("mode")?.unwrap_or_else(|| "css".into());
+            host.carve
+                .enable_standard_tabs_renderer(&mode)
+                .map_err(engine)?;
+            host.names.extend(["carve.tabs".into(), "carve.tab".into()]);
+            Ok(())
         }
-        "fenced-render" => {
-            o.check_keys(&[
-                "languages",
-                "css_class",
-                "tag",
-                "content_mode",
-                "wrap_in_figure",
-                "figure_class",
-            ])?;
-            let mode = o
-                .enum_value(
-                    "content_mode",
-                    &[("text", ContentMode::Text), ("json", ContentMode::Json)],
-                )?
-                .unwrap_or(ContentMode::Text);
-            // Use the engine's constructor: it fills in `css_class`, `tag` and
-            // `figure_class` from the options given, so set the rest afterwards.
-            let languages = o
-                .get::<Vec<String>>("languages")?
-                .unwrap_or_else(|| vec!["mermaid".into()]);
-            let mut opts =
-                FencedRenderOptions::new(languages, o.get("css_class")?, o.get("tag")?, mode);
-            o.set("wrap_in_figure", &mut opts.wrap_in_figure)?;
-            o.set("figure_class", &mut opts.figure_class)?;
-            Ok(Box::new(FencedRender::with_options(opts)))
-        }
-        "img-fence" => {
-            o.check_keys(&[
-                "allow_style",
-                "allow_links",
-                "allow_animation",
-                "allow_external_images",
-            ])?;
-            let flag = |k: &str| -> Result<bool, NifError> { Ok(o.get(k)?.unwrap_or(false)) };
-            Ok(Box::new(
-                ImgFence::new()
-                    .allow_style(flag("allow_style")?)
-                    .allow_links(flag("allow_links")?)
-                    .allow_animation(flag("allow_animation")?)
-                    .allow_external_images(flag("allow_external_images")?),
-            ))
-        }
-        _ => Err(invalid_option(format!("extension {key} takes no options"))),
+        "toc_placement" => plain!(x::toc_placement()),
+        "wikilinks" => configured!(WikilinksOptions, x::wikilinks, [css_class, new_window]),
+        _ => Err(invalid_option(format!("unknown carve extension: {key}"))),
     }
 }
 
-/// Runs `f` with `carve::Options` built from `spec`. The boxed extensions live in
-/// this frame, outliving the `Options<'_>` that borrows them.
-pub fn with_options<T>(
-    spec: &CarveOptionsEx,
-    f: impl FnOnce(&Options<'_>) -> Result<T, NifError>,
-) -> Result<T, NifError> {
-    let extensions = build_extensions(&spec.extensions)?;
-    let mut options = Options::new()
-        .with_mode(spec.mode.into())
-        .with_sections(spec.sections)
-        .with_source_lines(spec.source_lines)
-        .with_positions(spec.positions)
-        .with_lowercase_heading_ids(spec.lowercase_heading_ids)
-        .with_ascii_heading_ids(spec.ascii_heading_ids.into())
-        .with_raw_html(!spec.safe)
-        .with_align_tables(spec.align_tables);
-    for ext in &extensions {
-        options = options.with_extension(ext.as_ref());
+/// `carve::api::Options` for `spec`.
+pub fn options(spec: &CarveOptionsEx) -> Options {
+    let mut o = Options::default();
+    o.heading_ids = spec.heading_ids.into();
+    o.mode = spec.mode.into();
+    o.profile = spec.profile.into();
+    o.raw_html = spec.raw_html;
+    o.sections = spec.sections;
+    o.source_lines = spec.source_lines;
+    o.smart_typography = spec.smart_typography;
+    o.soft_break = spec.soft_break.into();
+    o.heading_shift = spec.heading_shift;
+    o.symbols = spec.symbols.iter().cloned().collect::<BTreeMap<_, _>>();
+    if spec.mention_url.is_some() || spec.tag_url.is_some() {
+        let mut social = Social::default();
+        social.mention_url.clone_from(&spec.mention_url);
+        social.tag_url.clone_from(&spec.tag_url);
+        o.social = Some(social);
     }
-    for (name, value) in &spec.symbols {
-        options = options.with_symbol(name.clone(), value.clone());
-    }
-    if let Some(url) = &spec.mention_url {
-        options = options.with_mention_url(url.clone());
-    }
-    if let Some(url) = &spec.tag_url {
-        options = options.with_tag_url(url.clone());
-    }
-    if let Some(host) = &spec.profile_base_host {
-        options = options.with_profile_base_host(host.clone());
-    }
-    if let Some(profile) = spec.profile {
-        options = options.with_profile(profile.into());
-    }
-    options.smart_typography = spec.smart_typography.into();
-    options.lint_caption_looking_paragraph = spec.lint_caption_hints;
-    f(&options)
+    o
+}
+
+/// The writer options for non-HTML outputs.
+pub fn write_options(spec: &CarveOptionsEx, render: &Options) -> WriteOptions {
+    let mut w = WriteOptions::default();
+    w.render = render.clone();
+    w.align_tables = spec.align_tables;
+    w
+}
+
+/// Lint options: the rules and platforms given, and the heading ids, raw HTML
+/// policy and standard extensions of the render options.
+pub fn lint_options(spec: &CarveOptionsEx, lint: &LintOptionsEx, names: &[String]) -> LintOptions {
+    let mut o = LintOptions::default();
+    o.heading_ids = spec.heading_ids.into();
+    o.raw_html = spec.raw_html;
+    o.rules = lint.rules.iter().cloned().collect();
+    o.platforms.clone_from(&lint.platforms);
+    o.upgrade = lint.upgrade;
+    let mut seen = BTreeSet::new();
+    o.extensions = names
+        .iter()
+        .filter(|n| seen.insert(n.as_str()))
+        .cloned()
+        .collect();
+    o
 }

@@ -7,11 +7,19 @@
 
 </div>
 
-[Carve](https://markup-carve.github.io/carve/) for [Markup](https://hex.pm/packages/markup).
-The [carve-rs](https://github.com/markup-carve/carve-rs) engine (crate `carve-lang`)
-does the parsing and rendering through a Rustler NIF. This package adds Carve's
+[Carve](https://markup-carve.github.io/carve/) 0.2 for [Markup](https://hex.pm/packages/markup).
+The [carve-rs](https://github.com/markup-carve/carve-rs) engine (crate `carve-lang`
+0.2) does the parsing and rendering through a Rustler NIF. This package adds Carve's
 parser, its renderers, syntax highlighting, sanitize defaults and linting; the
 document API, plugins, HEEx, the sigil and streaming come from `markup` (see its docs).
+
+| markup_carve | Carve language | carve-lang |
+| --- | --- | --- |
+| 0.1.x | 0.2 | 0.2.0 |
+
+The NIF pins `carve-lang` exactly (`=0.2.0` in
+`native/markup_carve_nif/Cargo.toml`), because carve-rs can change `:carve` output
+in any 0.2.x release.
 
 ## Installation
 
@@ -30,42 +38,48 @@ The language id is `:carve`.
 Markup.to_html("hello *world*!", language: :carve)
 # => {:ok, "<p>hello <strong>world</strong>!</p>"}
 
-Markup.to_html!("# Hi", language: :carve, render: [sections: false])
+Markup.to_html!("= Hi", language: :carve, render: [sections: false])
 # => "<h1 id=\"Hi\">Hi</h1>"
 ```
+
+Carve 0.2 spells headings `= Title`, `== Section` and so on. The engine still reads
+`# Title`, but the `:carve` writer rewrites it.
 
 ## Options
 
 Options are grouped like MDEx's; see `Markup.Carve` for the full list.
 
-- `parse:` - `positions` (record `pos` on every node), `lowercase_heading_ids`,
-  `ascii_heading_ids` (`:off`, `:fold`, `:strict`).
+- `parse:` - `positions` (record `pos` on every node) and `heading_ids` (`:keep_case`,
+  `:lower`, `:off` and the `:ascii*` transliterations).
 - `render:` - `sections` (wrap headings in `<section>`, default `true`),
   `source_lines`, `mode` (`:interactive` or `:static`, which flattens interactive
-  constructs), `safe`, `profile`, `profile_base_host`, `allow_raw`, `mention_url`,
-  `tag_url`, `symbols`, `smart_typography` (Markdown output), `align_tables`
+  constructs), `raw_html`, `profile`, `allow_raw`, `mention_url`, `tag_url`,
+  `symbols`, `smart_typography`, `soft_break`, `heading_shift` and `align_tables`
   (`:carve` output).
 
 ### Untrusted input
 
-`safe: true` escapes raw HTML (`` `x`{=html} ``, ```` ```=html ````) instead of
-emitting it. `profile:` applies one of carve-rs's feature-restriction profiles
-(`:full`, `:article`, `:comment`, `:minimal`), and input over the profile's length
-limit is an error:
+Raw HTML in the source (`` `x`{=html} ``, ```` ```=html ````) renders as code unless
+you pass `raw_html: true`. `profile:` applies one of carve-rs's feature-restriction
+profiles (`:full`, the default, `:article`, `:comment` or `:minimal`), and source over
+the profile's length limit is an error:
 
 ```elixir
-Markup.to_html("`<b>x</b>`{=html}", language: :carve, render: [safe: true])
+Markup.to_html("`<b>x</b>`{=html}", language: :carve)
 # => {:ok, "<p>&lt;b&gt;x&lt;/b&gt;</p>"}
 
-Markup.to_html("# Head\n\ntext", language: :carve, render: [profile: :comment])
+Markup.to_html("= Head\n\ntext", language: :carve, render: [profile: :comment])
 # => {:ok, "<p># Head</p>\n<p>text</p>"}
 
 Markup.to_html(String.duplicate("a", 10_001), language: :carve, render: [profile: :minimal])
 # => {:error, %Markup.Carve.Error{reason: {:profile_violation, "..."}}}
 ```
 
-carve-rs never sees the `Markup.Carve.Raw` nodes that plugins inject, so `safe:` and
-`profile:` can't police them. With either one set, a document that still holds a
+The length limit only applies to source. A parsed document has no source length, so
+rendering it under a profile still filters constructs, but never fails on length.
+
+carve-rs never sees the `Markup.Carve.Raw` nodes that plugins inject, so a profile
+can't police them. Under any profile but `:full`, a document that still holds a
 `Markup.Carve.Raw` after the plugin steps fails with reason `:raw_not_allowed`. Pass
 `render: [allow_raw: true]` only if you trust every plugin that adds them.
 Syntax-highlighted code isn't affected.
@@ -74,16 +88,16 @@ Syntax-highlighted code isn't affected.
 
 ## Extensions
 
-You turn on carve-rs's built-in extensions by name, in render order, with options for
-the ones that take them:
+You turn on carve-rs's standard extensions by name, in registration order, with
+options for the ones that take them:
 
 ```elixir
-Markup.to_html!("# Intro\n\n## Usage\n",
+Markup.to_html!("= Intro\n\n== Usage\n",
   language: :carve,
   extensions: [:table_of_contents, heading_permalinks: [symbol: "§"]],
   render: [sections: false]
 )
-# => "<nav class=\"toc\" aria-label=\"Table of contents\">\n<ul>\n<li><a href=\"#Intro\">Intro</a>…"
+# => "<nav class=\"toc\" aria-label=\"Table of contents\">\n  <ul>\n    <li><a href=\"#Intro\">Intro</a>…"
 
 Markup.Carve.extensions()
 # => [:autolink, :citations, :code_callouts, :code_group, …]
@@ -92,17 +106,20 @@ Markup.Carve.extensions()
 Unknown names and keys raise. Passing `extensions:` again merges by name. Extensions
 and profiles also apply when you render an edited document.
 
+Diagram fences are one extension per language (`:fenced_render_mermaid`,
+`:fenced_render_d2`, …), or `fenced_render: [languages: [...]]` for your own list.
+
 ## Nodes
 
 Nodes (`Markup.Carve.Heading`, `Markup.Carve.Paragraph`, `Markup.Carve.Strong`, …)
-mirror Carve's [AST exchange format](https://github.com/markup-carve/carve/blob/main/docs/ast-json.md).
-Attributes are `%Markup.Carve.Attributes{}`, and with `parse: [positions: true]` each
-node gets a `%Markup.Carve.Pos{}`. Child lists are named `nodes`, text and code content
-is `literal`, and link and image targets are `url`, even where carve's JSON says
-`value`, `content`, `href` or `src`.
+mirror Carve's 2.0 tree format. Attributes are `%Markup.Carve.Attributes{}`, and with
+`parse: [positions: true]` each node gets a `%Markup.Carve.Pos{}`. Child lists are
+named `nodes`, text and code content is `literal`, and link and image targets are
+`url`, even where carve's JSON says `children`, `value`, `href` or `src`. A code
+block's language is `syntax`.
 
 ```elixir
-doc = Markup.parse_document!("# Hi\n\nSome *bold* text", language: :carve)
+doc = Markup.parse_document!("= Hi\n\nSome *bold* text", language: :carve)
 doc[:strong]
 # => [%Markup.Carve.Strong{nodes: [%Markup.Carve.Text{literal: "bold"}]}]
 
@@ -114,7 +131,12 @@ doc
 
 Headings are top-level blocks in the tree; the `<section>` wrapping happens at render
 time. Plugins inject HTML with `Markup.Carve.Raw` (build the content with
-`Markup.safe_html/2`), and with `safe:` or `profile:` set it needs `allow_raw: true`.
+`Markup.safe_html/2`), and under a restricting profile it needs `allow_raw: true`.
+
+An enabled extension turns what it claims into a `Markup.Carve.BlockExtension` or
+`Markup.Carve.InlineExtension`. Its content lives in `slots`, a list of
+`Markup.Carve.Slot` nodes, and that's what it renders from; `fallback` only renders
+when nothing claims the node. Selectors and `update_nodes/3` reach into both.
 
 ## Syntax highlighting
 
@@ -153,8 +175,8 @@ IO.puts("hi")
 
 Decorators never show up in the output. Without `syntax_highlight:`, `pre_class` still
 becomes a class on `<pre>` and the rest are ignored. If an enabled extension renders a
-code block's language (`mermaid` with `:fenced_render`, `math` with `:math_block`),
-the block is left to that extension.
+code block's language (`mermaid` with `:fenced_render_mermaid`, `math` with
+`:math_block`), the block is left to that extension.
 
 ## Sanitization
 
@@ -180,16 +202,16 @@ Besides `:html`, Carve renders to `:markdown`, `:plain_text`, `:ansi` and `:carv
 (`~MU` modifiers `carveMD`, `carveTEXT`, `carveANSI`, `carveCARVE`):
 
 ```elixir
-Markup.convert!("/hi/ *there* =mark=", :markdown, language: :carve)
+Markup.convert!("/hi/ *there* {=mark=}", :markdown, language: :carve)
 # => "*hi* **there** <mark>mark</mark>\n"
 
-Markup.convert!("# Title\n\n/hi/ *there*", :plain_text, language: :carve)
+Markup.convert!("= Title\n\n/hi/ *there*", :plain_text, language: :carve)
 # => "Title\n\nhi there\n"
 
 Markup.convert!("*bold*", :ansi, language: :carve)
 
-Markup.convert!("#  Title\n\n- a\n-  b", :carve, language: :carve)
-# => "# Title\n\n- a\n- b\n"
+Markup.convert!("=  Title\n\n- a\n-  b", :carve, language: :carve)
+# => "= Title\n\n- a\n- b\n"
 ```
 
 `:carve` output is carve-rs's canonical writer. Given a document, it writes the
@@ -200,7 +222,10 @@ Markup.convert!("#  Title\n\n- a\n-  b", :carve, language: :carve)
 ```elixir
 Markup.Carve.lint("{#orphan}\n")
 # => [%Markup.Carve.LintWarning{line: 1, column: 1, rule: "unattached-block-attribute",
-#      message: "This block attribute reaches no block: …", start_offset: 0, end_offset: 9}]
+#      severity: "warning", message: "This attribute line reaches no block: …",
+#      start_offset: 0, end_offset: 9}]
+
+Markup.Carve.lint(source, rules: %{"caption-looking-paragraph" => :off}, platforms: [:github])
 ```
 
 `start_offset` and `end_offset` are UTF-8 byte offsets, so
@@ -213,9 +238,10 @@ definition is in the same block.
 
 ## Not exposed
 
-A few carve-rs features aren't bound here: the static-mode build renderers (mermaid
-and math callbacks), mention/tag resolver callbacks, `{{ include }}` expansion, and
-the importers (Markdown, HTML, Djot, BBCode to Carve).
+A few carve-rs features aren't bound here: static-mode build renderers (diagram and
+math callbacks), mention and tag resolver functions, host code block renderers,
+`{{ include }}` expansion, the importers (HTML, Markdown, GFM and Djot to Carve), the
+ProseMirror bridge, and tree diffs and patches.
 
 ## Building from source
 
