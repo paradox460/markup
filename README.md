@@ -200,6 +200,8 @@ Markup is built on top of:
 - [ammonia](https://crates.io/crates/ammonia) for HTML sanitization
 - [Lumis](https://hex.pm/packages/lumis) and [syntect](https://crates.io/crates/syntect) for syntax highlighting
 
+None of this would be possible without the trailblazing work of [MDEx](https://github.com/leandrocp/mdex), which defined the overall API design that I borrowed from, as well as the excellent syntax highlighting, sanitization, and parsing approaches.
+
 ## Writing a language
 
 Implement `Markup.Language`, define node structs with `use Markup.Node` (passing
