@@ -41,7 +41,7 @@ defmodule Markup.Markdown.MixProject do
     [
       markup_dep(),
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
-      {:mdex_native, "~> 0.3.6"},
+      {:mdex_native, "~> 0.5.0"},
       {:nimble_options, "~> 1.1"},
       {:phoenix_live_view, "~> 1.2", optional: true},
       {:quokka, "~> 2.13", only: [:dev, :test], runtime: false}
